@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Less Work — المكتب المعماري وورشة الإنجاز</title>
+    <meta name="description" content="نظام الإدارة المعمارية ومتابعة الورشات وبوابة الزبون (وضعيتي) - الجزائر" />
+    <meta property="og:title" content="منصة المكتب المعماري وورشة الإنجاز" />
+    <meta property="og:description" content="نظام الإدارة المعمارية ومتابعة الورشات وبوابة الزبون (وضعيتي) - الجزائر" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b3a6b'/%3E%3Cpath d='M16 6L24 24H20.5L16 13.5L11.5 24H8L16 6Z' fill='%23ffffff'/%3E%3Ccircle cx='16' cy='21' r='2' fill='%23ffffff'/%3E%3C/svg%3E" />
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem('dar_theme');
+          if (theme !== 'light' && theme !== 'dark') {
+            theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+          }
+          document.documentElement.dataset.theme = theme;
+          var lang = localStorage.getItem('dar_lang');
+          if (lang !== 'ar' && lang !== 'fr') lang = 'ar';
+          document.documentElement.lang = lang;
+          document.documentElement.dir = lang === 'fr' ? 'ltr' : 'rtl';
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[var(--bg)] text-[var(--ink)] antialiased selection:bg-[var(--brand-soft)] selection:text-[var(--brand-soft-ink)]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

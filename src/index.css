@@ -1,0 +1,381 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'IBM Plex Sans Arabic', 'IBM Plex Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  /* Light architectural office palette */
+  --bg: #f9f9f7;
+  --surface: #ffffff;
+  --surface-subtle: #f4f4f2;
+  --line: #dadad8;
+  --ink: #1a1c1b;
+  --mute: #525c5d;
+
+  --brand: #003a3e;
+  --brand-hover: #0f5257;
+  --brand-text: #003a3e;
+  --brand-ink: #ffffff;
+  --brand-soft: #e9f2f3;
+  --brand-soft-ink: #003a3e;
+
+  --ok: #166534;
+  --ok-bg: #f0fdf4;
+  --ok-line: #bbf7d0;
+
+  --warn: #92400e;
+  --warn-bg: #fffbeb;
+  --warn-line: #fde68a;
+
+  --bad: #ba1a1a;
+  --bad-ink: #ffffff;
+  --bad-bg: #fef2f2;
+  --bad-line: #fecaca;
+
+  --info: #1e40af;
+  --info-bg: #eff6ff;
+  --info-line: #bfdbfe;
+
+  --shadow-tint: rgba(15, 23, 42, 0.06);
+  --shadow-elevated: 0 8px 24px -4px rgba(15, 23, 42, 0.1), 0 2px 6px -1px rgba(15, 23, 42, 0.05);
+
+  /* Z-index scale */
+  --z-sticky: 20;
+  --z-nav: 30;
+  --z-overlay: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  /* Neutral dark surfaces (#181818, #1F1F1F, #272727, #313131) */
+  --bg: #181818;
+  --surface: #1F1F1F;
+  --surface-subtle: #272727;
+  --line: #313131;
+  --ink: #f4f4f5;
+  --mute: #a1a1aa;
+
+  --brand: #22737a;
+  --brand-hover: #1d646a;
+  --brand-text: #7fc8ce;
+  --brand-ink: #ffffff;
+  --brand-soft: #272727;
+  --brand-soft-ink: #9ad5da;
+
+  --ok: #4ade80;
+  --ok-bg: #192b20;
+  --ok-line: #23422f;
+
+  --warn: #fbbf24;
+  --warn-bg: #2b2314;
+  --warn-line: #47381c;
+
+  --bad: #f87171;
+  --bad-ink: #181818;
+  --bad-bg: #2d1919;
+  --bad-line: #4a2323;
+
+  --info: #7ba6f7;
+  --info-bg: #272727;
+  --info-line: #313131;
+
+  --shadow-tint: rgba(0, 0, 0, 0.35);
+  --shadow-elevated: 0 12px 28px -4px rgba(0, 0, 0, 0.5), 0 4px 10px -2px rgba(0, 0, 0, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #181818;
+    --surface: #1F1F1F;
+    --surface-subtle: #272727;
+    --line: #313131;
+    --ink: #f4f4f5;
+    --mute: #a1a1aa;
+
+    --brand: #22737a;
+    --brand-hover: #1d646a;
+    --brand-text: #7fc8ce;
+    --brand-ink: #ffffff;
+    --brand-soft: #272727;
+    --brand-soft-ink: #9ad5da;
+
+    --ok: #4ade80;
+    --ok-bg: #192b20;
+    --ok-line: #23422f;
+
+    --warn: #fbbf24;
+    --warn-bg: #2b2314;
+    --warn-line: #47381c;
+
+    --bad: #f87171;
+    --bad-ink: #181818;
+    --bad-bg: #2d1919;
+    --bad-line: #4a2323;
+
+    --info: #7ba6f7;
+    --info-bg: #272727;
+    --info-line: #313131;
+
+    --shadow-tint: rgba(0, 0, 0, 0.35);
+    --shadow-elevated: 0 12px 28px -4px rgba(0, 0, 0, 0.5), 0 4px 10px -2px rgba(0, 0, 0, 0.35);
+  }
+}
+
+:root[dir="ltr"],
+:root:lang(fr) {
+  --font-sans: 'IBM Plex Sans', 'IBM Plex Sans Arabic', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    background-color: var(--bg);
+    color: var(--ink);
+    text-wrap: pretty;
+  }
+
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-text);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shadow-tinted {
+    box-shadow: var(--shadow-elevated);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  :root,
+  :root[data-theme="dark"],
+  :root[data-theme="light"] {
+    color-scheme: light !important;
+    --bg: #ffffff !important;
+    --surface: #ffffff !important;
+    --surface-subtle: #f8fafc !important;
+    --line: #cbd5e1 !important;
+    --ink: #0f172a !important;
+    --mute: #475569 !important;
+    --brand: #1b3a6b !important;
+    --brand-text: #1b3a6b !important;
+    --brand-ink: #ffffff !important;
+    --brand-soft: #edf3fc !important;
+    --brand-soft-ink: #1b3a6b !important;
+    --ok: #15803d !important;
+    --ok-bg: #f0fdf4 !important;
+    --ok-line: #bbf7d0 !important;
+    --warn: #b45309 !important;
+    --warn-bg: #fffbeb !important;
+    --warn-line: #fde68a !important;
+    --bad: #b91c1c !important;
+    --bad-bg: #fef2f2 !important;
+    --bad-line: #fecaca !important;
+    --shadow-tint: none !important;
+    --shadow-elevated: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: white !important;
+    color: black !important;
+  }
+}
+
+/* Printed reports: A4 with our own margins. A zero page margin also removes the browser's own date/title header and footer. */
+@page report {
+  size: A4;
+  margin: 0;
+}
+@media print {
+  .print-report {
+    page: report;
+    padding: 14mm !important;
+  }
+}
+
+
+/* "Pro" SaaS template: dark navigation, violet accent, floating cards. Screen only. */
+@media screen {
+  :root[data-template="astryx"] { --color-accent: var(--brand); --color-on-accent: var(--brand-ink); --radius-md: 10px; --radius-lg: 12px; --radius-xl: 18px; }
+  :root[data-template="astryx"][data-theme="light"] { --bg:#f6f6fb; --surface:#fff; --surface-subtle:#f3f3fa; --line:#e8e8f2; --ink:#14132b; --mute:#62607c; --brand:#5b4bdb; --brand-hover:#4a3bc4; --brand-text:#4a3bc4; --brand-ink:#fff; --brand-soft:#eeecfd; --brand-soft-ink:#3b2fa8; }
+  :root[data-template="astryx"][data-theme="dark"] { --bg:#0c0b17; --surface:#141324; --surface-subtle:#1b1a30; --line:#2a2845; --ink:#edecfa; --mute:#a2a0c0; --brand:#8b7cf6; --brand-hover:#a296fa; --brand-text:#b4aaff; --brand-ink:#0c0b17; --brand-soft:#262244; --brand-soft-ink:#d4ceff; }
+
+  [data-template="astryx"] body { background-image: radial-gradient(60rem 24rem at 50% -8rem, color-mix(in srgb, var(--brand) 14%, transparent), transparent); background-attachment: fixed; }
+
+  /* The sidebar redefines the tokens, so everything inside it turns dark. */
+  [data-template="astryx"][data-theme] .app-aside { --surface:#15132e; --surface-subtle:#242149; --line:#2b2854; --ink:#fff; --mute:#aaa6d3; --brand-soft:#5b4bdb; --brand-soft-ink:#fff; --brand-text:#fff; --brand:#5b4bdb; --brand-ink:#fff; background: linear-gradient(175deg,#1d1a40,#100e24); color:#fff; border:0; }
+  [data-template="astryx"] .app-aside a[aria-current="page"] { background: linear-gradient(90deg,#6d5ae8,#4f3fcf); color:#fff; box-shadow: 0 8px 20px -8px #6d5ae8; }
+
+  [data-template="astryx"] main h1 { font-size: 1.9rem; letter-spacing: 0; }
+  [data-template="astryx"] main .rounded-xl { box-shadow: 0 1px 2px rgb(20 19 43 / .05), 0 14px 34px -22px rgb(50 40 130 / .35); }
+  [data-template="astryx"] thead th { background: transparent; font-size: .7rem; color: var(--mute); }
+  [data-template="astryx"] tbody tr:hover { background: var(--brand-soft); }
+
+  /* Today: big KPI cards first, the first one filled with the accent. */
+  [data-template="astryx"] .app-today { display:flex; flex-direction:column; }
+  [data-template="astryx"] .app-today > :first-child { order:-2; }
+  [data-template="astryx"] .app-stats { order:-1; margin-bottom:1rem; }
+  [data-template="astryx"] tbody td:first-child > * { white-space:nowrap; }
+  [data-template="astryx"] .app-stats > div { background:transparent; border:0; box-shadow:none; padding:0; gap:1rem; }
+  [data-template="astryx"] .app-stats > div > div { background:var(--surface); border:1px solid var(--line); border-radius:18px; padding:1.1rem; box-shadow:0 14px 34px -24px rgb(50 40 130 / .5); }
+  [data-template="astryx"] .app-stats > div > div:first-child { --ink:#fff; --mute:#e4e0ff; --brand-text:#fff; background:linear-gradient(135deg,#7562f0,#4434b8); border:0; }
+  [data-template="astryx"] .app-stats .text-xl { font-size:2rem; }
+}
+
+
+/* "Apple Studio" template: light canvas, squircle cards, floating top navigation. Screen only; buttons stay classic. */
+@media screen {
+  :root[data-template="apple"] { --font-sans: 'Readex Pro', 'Noto Sans Arabic', 'IBM Plex Sans Arabic', system-ui, sans-serif; --radius-xl: 20px; --radius-2xl: 24px; }
+  :root[data-template="apple"][data-theme="light"] { --bg:#f5f5f7; --surface:#fff; --surface-subtle:#efeff2; --line:#e5e5ea; --ink:#1d1d1f; --mute:#515154; --brand:#0066cc; --brand-hover:#004e9f; --brand-text:#0066cc; --brand-ink:#fff; --brand-soft:#ebf4ff; --brand-soft-ink:#004e9f; --ok:#1d8348; --ok-bg:#e8f8f0; --ok-line:#bfe8d1; --warn:#a84800; --warn-bg:#fff4e5; --warn-line:#ffdcb0; --bad:#d70015; --bad-bg:#ffecee; --bad-line:#ffc7cc; --info:#0066cc; --info-bg:#ebf4ff; --info-line:#cbe2fb; }
+  :root[data-template="apple"][data-theme="dark"] { --bg:#000; --surface:#1c1c1e; --surface-subtle:#2c2c2e; --line:#38383a; --ink:#f5f5f7; --mute:#aeaeb2; --brand:#0a6fd8; --brand-hover:#0860bd; --brand-text:#64b5ff; --brand-ink:#fff; --brand-soft:#10263d; --brand-soft-ink:#8cc8ff; --info:#64b5ff; --info-bg:#10263d; --info-line:#1f456b; }
+  :root[data-template="apple"] body { font-family: 'Noto Sans Arabic', 'IBM Plex Sans Arabic', system-ui, sans-serif; }
+  :root[data-template="apple"] :is(h1,h2,h3,h4,nav,button) { font-family: var(--font-sans); }
+  :root[data-template="apple"] main h1 { font-size: 1.9rem; letter-spacing: 0; }
+  :root[data-template="apple"] main .rounded-xl { box-shadow: 0 1px 4px rgb(0 0 0 / .05); }
+  :root[data-template="apple"] thead th { background: transparent; color: var(--mute); }
+}
+
+/* The sidebar becomes a top bar only where all the items fit on one line. */
+@media screen and (min-width: 1280px) {
+  :root[data-template="apple"] .app-aside { flex-direction: row; align-items: center; inset-inline: 0; bottom: auto; width: 100%; height: 64px; gap: .75rem; padding-inline: 1rem; border: 0; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); }
+  :root[data-template="apple"] .app-aside > div { display: flex; align-items: center; gap: .75rem; border: 0; padding: 0; background: transparent; }
+  :root[data-template="apple"] .app-aside > div:first-child { flex: 1; min-width: 0; }
+  :root[data-template="apple"] .app-aside > div:first-child > div { border: 0; padding: 0; }
+  :root[data-template="apple"] .app-aside > div:first-child > div span + span { display: none; }
+  :root[data-template="apple"] .app-aside > div:last-child > * { margin: 0; width: auto; }
+  :root[data-template="apple"] .app-aside > div:last-child > div p + p { display: none; }
+  :root[data-template="apple"] .app-aside nav { display: flex; align-items: center; gap: .125rem; margin-inline: auto; padding: .25rem; border-radius: 999px; background: var(--surface-subtle); border: 1px solid var(--line); }
+  :root[data-template="apple"] .app-aside nav > div { display: flex; margin: 0; }
+  :root[data-template="apple"] .app-aside nav p, :root[data-template="apple"] .app-aside nav a svg { display: none; }
+  :root[data-template="apple"] .app-aside nav > div > * + * { margin: 0; }
+  :root[data-template="apple"] .app-aside nav a { padding: .375rem .75rem; border-radius: 999px; font-size: .8125rem; white-space: nowrap; }
+  :root[data-template="apple"] .app-aside nav a > span:empty { display: none; }
+  :root[data-template="apple"] .app-aside nav a[aria-current="page"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px rgb(0 0 0 / .1); }
+  :root[data-template="apple"] .app-content { margin-inline-start: 0; padding-top: 64px; }
+}
+
+/* Apple Studio design system: one look for every shared surface. Button components are not restyled. */
+@media screen {
+  :root[data-template="apple"] { --card-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 8px 28px -12px rgb(0 0 0 / .12); }
+  :root[data-template="apple"] body { -webkit-font-smoothing: antialiased; }
+
+  :root[data-template="apple"] main .ui-pagehead { border: 0; padding-bottom: 0; margin-bottom: 2rem; }
+  :root[data-template="apple"] main h1 { font-size: clamp(1.75rem, 3vw, 2.25rem); font-weight: 700; line-height: 1.25; }
+
+  :root[data-template="apple"] main :is(div,section,article).rounded-xl, :root[data-template="apple"] main :is(div,section,article).rounded-2xl { border-radius: 22px; border-color: color-mix(in srgb, var(--line) 70%, transparent); box-shadow: var(--card-shadow); }
+  :root[data-template="apple"] main :is(div,li).rounded-lg.border { border-radius: 16px; border-color: transparent; background-color: var(--surface-subtle); }
+  :root[data-template="apple"] main :is(div).rounded-xl > .border-b { border-color: color-mix(in srgb, var(--line) 60%, transparent); }
+
+  :root[data-template="apple"] main .ui-stats { background: none; border: 0; box-shadow: none; padding: 0; gap: 1rem; }
+  :root[data-template="apple"] main .ui-stats > * { background: var(--surface); border: 0; border-radius: 22px; padding: 1.25rem; box-shadow: var(--card-shadow); }
+  :root[data-template="apple"] main .ui-stats .text-xl { font-size: 1.875rem; line-height: 1.3; }
+
+  :root[data-template="apple"] main .ui-table { border: 0; border-radius: 22px; box-shadow: var(--card-shadow); }
+  :root[data-template="apple"] main thead, :root[data-template="apple"] main thead tr { background: var(--surface); }
+  :root[data-template="apple"] main thead th { font-weight: 500; padding-block: .875rem; }
+  :root[data-template="apple"] main tbody td { padding-block: 1rem; }
+  :root[data-template="apple"] main tbody tr:hover { background: var(--surface-subtle); }
+
+  :root[data-template="apple"] main .ui-tabs { border: 0; }
+  :root[data-template="apple"] main .ui-tabs > div { display: inline-flex; max-width: 100%; padding: 4px; gap: 2px; border-radius: 999px; background: var(--surface-subtle); }
+  :root[data-template="apple"] main .ui-tabs [role="tab"] { border: 0; border-radius: 999px; min-height: 36px; }
+  :root[data-template="apple"] main .ui-tabs [role="tab"][aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px rgb(0 0 0 / .12); }
+
+  :root[data-template="apple"] :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"]), select, textarea) { border-radius: 12px; background-color: var(--surface-subtle); border-color: transparent; }
+  :root[data-template="apple"] :is(input,select,textarea):focus-visible { background-color: var(--surface); border-color: var(--brand); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 18%, transparent); }
+
+  :root[data-template="apple"] .ui-dialog { border-radius: 28px; border: 0; box-shadow: 0 24px 70px -12px rgb(0 0 0 / .35); }
+  :root[data-template="apple"] .ui-tag { border-radius: 999px; border-color: transparent; padding-inline: .75rem; }
+}
+
+/* The top bar already frames the page: the second header becomes a quiet toolbar. */
+@media screen and (min-width: 1280px) {
+  :root[data-template="apple"] .app-toolbar { background: transparent; border: 0; padding-top: 1rem; }
+}
+
+/* Apple experience: system font on Apple devices, capsule buttons, motion, glass, grouped settings. */
+@media screen {
+  :root[data-template="apple"] { --font-sans: -apple-system, BlinkMacSystemFont, 'Readex Pro', 'Noto Sans Arabic', system-ui, sans-serif; }
+  :root[data-template="apple"] body { font-family: -apple-system, BlinkMacSystemFont, 'Noto Sans Arabic', system-ui, sans-serif; }
+  :root[data-template="apple"] :is(.ui-btn, button.rounded-lg, a.rounded-lg) { border-radius: 999px; }
+  :root[data-template="apple"] :is(button, a):active:not(:disabled) { scale: .97; }
+  :root[data-template="apple"] :is(button, a) { transition: scale .2s, background-color .2s, color .2s; }
+  :root[data-template="apple"] .ap-tabbar { background: color-mix(in srgb, var(--surface) 76%, transparent); backdrop-filter: saturate(180%) blur(20px); }
+
+  :root[data-template="apple"] .ap-set-nav { padding: 0; background: none; border: 0; box-shadow: none; }
+  :root[data-template="apple"] main nav.ap-set-nav { box-shadow: none; }
+  :root[data-template="apple"] .ap-profile { display: flex; padding: 1rem; background: var(--surface); border-radius: 18px; box-shadow: var(--card-shadow); }
+  :root[data-template="apple"] .ap-avatar { display: grid; place-items: center; width: 3rem; height: 3rem; flex: none; border-radius: 50%; background: linear-gradient(#a7adb8, #7d838f); color: #fff; font-size: 1.25rem; }
+  :root[data-template="apple"] .ap-set-nav > div + div > div:last-child { background: var(--surface); border-radius: 18px; box-shadow: var(--card-shadow); overflow: hidden; }
+  :root[data-template="apple"] .ap-set-nav > div > div > * + * { margin: 0; border-top: 1px solid var(--line); }
+  :root[data-template="apple"] .ap-set-nav button[data-id] { min-height: 48px; border-radius: 0; font-size: .875rem; font-weight: 500; scale: none; }
+  :root[data-template="apple"] .ap-set-nav button[aria-current="page"] { background: var(--brand); color: #fff; }
+  :root[data-template="apple"] .ap-set-nav button[data-id] > span:first-child { gap: .75rem; }
+  :root[data-template="apple"] .ap-set-nav button[data-id] > span:first-child > span:first-child { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; flex: none; border-radius: 7px; background: var(--tile, #8e8e93); color: #fff; }
+    :root[data-template="apple"] .ap-set-nav [data-id="staff"] { --tile: #0a84ff; }
+  :root[data-template="apple"] .ap-set-nav [data-id="invitations"] { --tile: #30b0c7; }
+  :root[data-template="apple"] .ap-set-nav [data-id="requests"] { --tile: #34c759; }
+  :root[data-template="apple"] .ap-set-nav [data-id="client_users"] { --tile: #5856d6; }
+  :root[data-template="apple"] .ap-set-nav [data-id="pricing"] { --tile: #ff9500; }
+  :root[data-template="apple"] .ap-set-nav [data-id="chapters"] { --tile: #af52de; }
+  :root[data-template="apple"] .ap-set-nav [data-id="marketing"] { --tile: #ff2d55; }
+  :root[data-template="apple"] .ap-set-nav [data-id="auth_options"] { --tile: #8e8e93; }
+  :root[data-template="apple"] .ap-set-nav [data-id="storage"] { --tile: #636366; }
+  :root[data-template="apple"] .ap-set-nav [data-id="audit"] { --tile: #248a3d; }
+  :root[data-template="apple"] .ap-set-nav [data-id="my_account"] { --tile: #007aff; }
+  :root[data-template="apple"] .ap-set-mobile { border: 0; }
+  :root[data-template="apple"] .ap-set-mobile button { border: 0; min-height: 40px; }
+  :root[data-template="apple"] .ap-set-mobile button[aria-current="page"] { background: var(--brand); color: #fff; }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root[data-template="apple"] main > * { animation: ap-in .35s cubic-bezier(.22,1,.36,1) backwards; }
+  :root[data-template="apple"] .ui-dialog { animation: ap-sheet .4s cubic-bezier(.22,1,.36,1) backwards; }
+}
+@keyframes ap-in { from { opacity: 0; translate: 0 8px; } }
+@keyframes ap-sheet { from { opacity: 0; translate: 0 48px; } }

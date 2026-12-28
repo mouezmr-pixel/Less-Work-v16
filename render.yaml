@@ -1,0 +1,29 @@
+# Render Blueprint (optional). Secrets are never stored here: values marked `sync: false` are entered in the Render dashboard.
+# If your service already exists and runs fine, you do not need this file.
+services:
+  - type: web
+    name: less-work
+    runtime: node
+    plan: free               # the free plan sleeps after inactivity (the first request then takes ~1 minute)
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: CSP_MODE
+        value: report-only     # switch to `enforce` after checking the browser console on every screen
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        sync: false            # use dar-files if you already uploaded files under the old default name
+      - key: SETUP_TOKEN
+        sync: false
+      - key: BLOB_URL_SECRET
+        generateValue: true
+      - key: APP_URL
+        sync: false
