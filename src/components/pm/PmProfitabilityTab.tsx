@@ -92,7 +92,7 @@ export const PmProfitabilityTab: React.FC<PmProfitabilityTabProps> = ({
       <Panel>
         <PanelHeader>
           <div className="flex items-center gap-2">
-            <ChartLineUp className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" />
+            <ChartLineUp className="w-4 h-4 text-[var(--brand-text)]" weight="regular" />
             <div>
               <PanelTitle>{t.pm.servicesRankingTitle}</PanelTitle>
               <PanelDescription>{t.pm.servicesRankingDesc}</PanelDescription>
@@ -102,7 +102,7 @@ export const PmProfitabilityTab: React.FC<PmProfitabilityTabProps> = ({
         <PanelContent>
           {servicesRanking.length === 0 ? (
             <EmptyState
-              icon={<Coins className="w-6 h-6" weight="duotone" />}
+              icon={<Coins className="w-6 h-6" weight="regular" />}
               title={t.pm.noProfitabilityData}
               description={t.pm.noProfitabilityDesc}
             />
@@ -153,7 +153,7 @@ export const PmProfitabilityTab: React.FC<PmProfitabilityTabProps> = ({
           {projects.length === 0 ? (
             <div className="p-6">
               <EmptyState
-                icon={<Coins className="w-6 h-6" weight="duotone" />}
+                icon={<Coins className="w-6 h-6" weight="regular" />}
                 title={t.pm.noProfitabilityData}
                 description={t.pm.noProfitabilityDesc}
               />

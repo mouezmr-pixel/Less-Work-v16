@@ -68,7 +68,7 @@ export const QuotePrintPage: React.FC<QuotePrintPageProps> = ({
           variant="secondary"
           size="md"
           onClick={onBack}
-          icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="bold" />}
+          icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="regular" />}
         >
           {t.printDocs.backBtn}
         </Button>
@@ -83,7 +83,7 @@ export const QuotePrintPage: React.FC<QuotePrintPageProps> = ({
             variant="primary"
             size="md"
             onClick={handlePrint}
-            icon={<Printer className="w-4 h-4" weight="bold" />}
+            icon={<Printer className="w-4 h-4" weight="regular" />}
           >
             {t.printDocs.printNowBtn}
           </Button>

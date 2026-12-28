@@ -175,7 +175,7 @@ export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
           onClick={onBack}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--mute)] hover:text-[var(--ink)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] cursor-pointer"
         >
-          <ArrowRight className="w-4 h-4 ltr:rotate-180" weight="bold" aria-hidden="true" />
+          <ArrowRight className="w-4 h-4 ltr:rotate-180" weight="regular" aria-hidden="true" />
           <span>{t.clients.backToList}</span>
         </button>
       </div>
@@ -187,12 +187,12 @@ export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
             <h1 className="text-xl sm:text-2xl font-bold text-[var(--ink)]">{client.name}</h1>
             <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-[var(--mute)] mt-1.5">
               <span className="flex items-center gap-1.5">
-                <Phone className="w-4 h-4 text-[var(--mute)]" weight="duotone" aria-hidden="true" />
+                <Phone className="w-4 h-4 text-[var(--mute)]" weight="regular" aria-hidden="true" />
                 <PhoneText value={client.phone} />
               </span>
               {client.address && (
                 <span className="flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-[var(--mute)]" weight="duotone" aria-hidden="true" />
+                  <MapPin className="w-4 h-4 text-[var(--mute)]" weight="regular" aria-hidden="true" />
                   <span>{client.address}</span>
                 </span>
               )}
@@ -218,7 +218,7 @@ export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
                 size="sm"
                 variant="secondary"
                 onClick={openEditModal}
-                icon={<PencilSimple className="w-3.5 h-3.5" weight="bold" />}
+                icon={<PencilSimple className="w-3.5 h-3.5" weight="regular" />}
               >
                 {t.clients.editProfileBtn}
               </Button>
@@ -273,7 +273,7 @@ export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
           <PanelTitle>
             {t.clients.filesSectionTitle} (<span className="font-mono tabular-nums">{files.length}</span>)
           </PanelTitle>
-          <FolderOpen className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" aria-hidden="true" />
+          <FolderOpen className="w-4 h-4 text-[var(--brand-text)]" weight="regular" aria-hidden="true" />
         </PanelHeader>
         <PanelContent>
           <div className="divide-y divide-[var(--line)]">
@@ -346,7 +346,7 @@ export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
               className="p-3 bg-[var(--warn-bg)] border border-[var(--warn-line)] rounded-lg flex items-start gap-2 text-[var(--warn)] text-xs"
               role="alert"
             >
-              <Warning className="w-4 h-4 shrink-0 mt-0.5" weight="bold" aria-hidden="true" />
+              <Warning className="w-4 h-4 shrink-0 mt-0.5" weight="regular" aria-hidden="true" />
               <div>
                 <span className="font-bold block">{t.clients.duplicateWarningTitle}</span>
                 <span>{duplicateWarning}</span>

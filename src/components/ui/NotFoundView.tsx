@@ -12,7 +12,7 @@ export const NotFoundView: React.FC<{ homePath?: string }> = ({ homePath = '/tod
       dir={dir}
     >
       <div className="w-14 h-14 rounded-xl bg-[var(--surface-subtle)] border border-[var(--line)] text-[var(--brand-text)] flex items-center justify-center mb-4">
-        <Compass className="w-7 h-7" weight="duotone" />
+        <Compass className="w-7 h-7" weight="regular" />
       </div>
       <p className="font-mono tabular-nums text-xs font-semibold text-[var(--mute)] mb-1">
         {t.ui.notFoundBadge}
@@ -26,7 +26,7 @@ export const NotFoundView: React.FC<{ homePath?: string }> = ({ homePath = '/tod
       <Button
         variant="primary"
         onClick={() => navigate(homePath)}
-        icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="bold" />}
+        icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="regular" />}
       >
         {t.ui.notFoundBackHome}
       </Button>

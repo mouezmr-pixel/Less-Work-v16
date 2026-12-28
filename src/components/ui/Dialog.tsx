@@ -175,7 +175,7 @@ export const Dialog: React.FC<DialogProps> = ({
                 className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-[var(--mute)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] rounded-lg transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] cursor-pointer"
                 aria-label={t.ui.closeDialogAria}
               >
-                <X className="w-4 h-4" weight="bold" />
+                <X className="w-4 h-4" weight="regular" />
               </button>
             )}
           </div>

@@ -151,7 +151,7 @@ export const ClientPortalSection: React.FC<ClientPortalSectionProps> = ({
               size="sm"
               variant="secondary"
               onClick={handleCopyLink}
-              icon={<Copy className="w-3.5 h-3.5" weight="bold" />}
+              icon={<Copy className="w-3.5 h-3.5" weight="regular" />}
             >
               {t.clients.copyLinkBtn}
             </Button>
@@ -165,9 +165,9 @@ export const ClientPortalSection: React.FC<ClientPortalSectionProps> = ({
               loading={isMutating}
               icon={
                 effectiveState === 'none' ? (
-                  <LinkSimple className="w-3.5 h-3.5" weight="bold" />
+                  <LinkSimple className="w-3.5 h-3.5" weight="regular" />
                 ) : (
-                  <ArrowsClockwise className="w-3.5 h-3.5" weight="bold" />
+                  <ArrowsClockwise className="w-3.5 h-3.5" weight="regular" />
                 )
               }
             >
@@ -183,7 +183,7 @@ export const ClientPortalSection: React.FC<ClientPortalSectionProps> = ({
               variant="danger"
               onClick={handleRevokeToken}
               disabled={isMutating}
-              icon={<Prohibit className="w-3.5 h-3.5" weight="bold" />}
+              icon={<Prohibit className="w-3.5 h-3.5" weight="regular" />}
             >
               {t.clients.revokeLinkBtn}
             </Button>
@@ -211,7 +211,7 @@ export const ClientPortalSection: React.FC<ClientPortalSectionProps> = ({
               className="text-xs font-bold text-[var(--brand-text)] hover:underline flex items-center gap-1 shrink-0"
             >
               <span>{t.clients.openPortalBtn}</span>
-              <ArrowSquareOut className="w-4 h-4" weight="bold" aria-hidden="true" />
+              <ArrowSquareOut className="w-4 h-4" weight="regular" aria-hidden="true" />
             </a>
           )}
         </div>
@@ -229,7 +229,7 @@ export const ClientPortalSection: React.FC<ClientPortalSectionProps> = ({
         </div>
       ) : (
         <div className="p-3 bg-[var(--surface)] rounded-lg border border-[var(--line)] text-xs text-[var(--mute)] flex items-center gap-2">
-          <WarningCircle className="w-4 h-4 shrink-0 text-[var(--mute)]" weight="duotone" aria-hidden="true" />
+          <WarningCircle className="w-4 h-4 shrink-0 text-[var(--mute)]" weight="regular" aria-hidden="true" />
           <span>{t.clients.noActiveLinkHint}</span>
         </div>
       )}

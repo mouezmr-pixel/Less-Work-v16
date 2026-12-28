@@ -87,13 +87,13 @@ export const ClientPropertiesSection: React.FC<ClientPropertiesSectionProps> = (
           {t.clients.propertiesSectionTitle} (<span className="font-mono tabular-nums">{properties.length}</span>)
         </PanelTitle>
         <div className="flex items-center gap-2">
-          <Buildings className="w-4 h-4 text-[var(--brand-text)] hidden sm:block" weight="duotone" aria-hidden="true" />
+          <Buildings className="w-4 h-4 text-[var(--brand-text)] hidden sm:block" weight="regular" aria-hidden="true" />
           {!isViewer && (
             <Button
               size="sm"
               variant="secondary"
               onClick={openModal}
-              icon={<Plus className="w-4 h-4" weight="bold" />}
+              icon={<Plus className="w-4 h-4" weight="regular" />}
             >
               {t.clients.addPropertyBtn}
             </Button>

@@ -112,7 +112,7 @@ export const FundWorkersTab: React.FC<FundWorkersTabProps> = ({
             variant="primary"
             size="sm"
             onClick={openAddModal}
-            icon={<UserPlus className="w-4 h-4" weight="bold" />}
+            icon={<UserPlus className="w-4 h-4" weight="regular" />}
           >
             {t.fund.quickAddWorkerBtn}
           </Button>
@@ -168,7 +168,7 @@ export const FundWorkersTab: React.FC<FundWorkersTabProps> = ({
         })}
         {workers.length === 0 && (
           <EmptyState
-            icon={<Users className="w-6 h-6" weight="duotone" />}
+            icon={<Users className="w-6 h-6" weight="regular" />}
             title={t.contractors.emptyTitle}
             description={t.contractors.emptyDesc}
             className="py-6"
@@ -256,7 +256,7 @@ export const FundWorkersTab: React.FC<FundWorkersTabProps> = ({
               <TableRow>
                 <TableCell colSpan={canManageWorkers ? 9 : 8} className="p-4">
                   <EmptyState
-                    icon={<Users className="w-6 h-6" weight="duotone" />}
+                    icon={<Users className="w-6 h-6" weight="regular" />}
                     title={t.contractors.emptyTitle}
                     description={t.contractors.emptyDesc}
                     className="border-0 py-6"

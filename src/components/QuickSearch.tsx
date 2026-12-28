@@ -49,10 +49,10 @@ export function QuickSearch({ files, mobile = false }: { files: SearchFile[]; mo
         aria-label={label}
         title={`${label} (Ctrl+K)`}
         className={mobile
-          ? "no-print md:hidden fixed end-4 bottom-[calc(80px+env(safe-area-inset-bottom,0px))] z-[var(--z-nav)] w-12 h-12 grid place-items-center rounded-full bg-[var(--brand)] text-[var(--brand-ink)] shadow-tinted cursor-pointer"
+          ? "no-print md:hidden fixed end-4 top-[calc(6px+env(safe-area-inset-top,0px))] z-[var(--z-overlay)] w-12 h-12 grid place-items-center rounded-full bg-[var(--brand)] text-[var(--brand-ink)] shadow-tinted cursor-pointer"
           : "min-h-[36px] px-3 flex items-center gap-2 rounded-lg border border-[var(--line)] text-xs text-[var(--mute)] cursor-pointer"}
       >
-        <MagnifyingGlass size={mobile ? 20 : 16} weight="bold" />
+        <MagnifyingGlass size={mobile ? 20 : 16} weight="regular" />
         {!mobile && <span>{label} · Ctrl+K</span>}
       </button>
       {open && (

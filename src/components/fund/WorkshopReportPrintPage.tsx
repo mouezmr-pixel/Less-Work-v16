@@ -122,7 +122,7 @@ export const WorkshopReportPrintPage: React.FC<WorkshopReportPrintPageProps> = (
           variant="secondary"
           size="md"
           onClick={onBack}
-          icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="bold" />}
+          icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="regular" />}
         >
           {t.printDocs.backBtn}
         </Button>
@@ -164,7 +164,7 @@ export const WorkshopReportPrintPage: React.FC<WorkshopReportPrintPageProps> = (
             variant="primary"
             size="md"
             onClick={() => window.print()}
-            icon={<Printer className="w-4 h-4" weight="bold" />}
+            icon={<Printer className="w-4 h-4" weight="regular" />}
           >
             {t.printDocs.printNowBtn}
           </Button>

@@ -147,7 +147,7 @@ export const QuickAddWorkerSection: React.FC<QuickAddWorkerSectionProps> = ({
           onClick={() => setShowAddWorker(!showAddWorker)}
           className="text-xs text-[var(--brand-text)] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
         >
-          <Plus className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />
+          <Plus className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
           <span>
             {isStore
               ? isFr

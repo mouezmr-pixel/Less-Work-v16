@@ -106,7 +106,7 @@ export const FundChaptersSection: React.FC<FundChaptersSectionProps> = ({
             variant="secondary"
             size="sm"
             onClick={onOpenCustomChapter}
-            icon={<Plus className="w-3.5 h-3.5" weight="bold" />}
+            icon={<Plus className="w-3.5 h-3.5" weight="regular" />}
           >
             {t.fund.addChapterBtn}
           </Button>
@@ -115,7 +115,7 @@ export const FundChaptersSection: React.FC<FundChaptersSectionProps> = ({
 
       {chaptersAnalytics.length === 0 ? (
         <EmptyState
-          icon={<FolderOpen className="w-8 h-8" weight="duotone" />}
+          icon={<FolderOpen className="w-8 h-8" weight="regular" />}
           title={t.fund.noSpendingYet}
           description={
             isFr
@@ -153,7 +153,7 @@ export const FundChaptersSection: React.FC<FundChaptersSectionProps> = ({
                   variant="secondary"
                   size="sm"
                   onClick={() => onAddInChapter(ch.code)}
-                  icon={<Plus className="w-3.5 h-3.5" weight="bold" />}
+                  icon={<Plus className="w-3.5 h-3.5" weight="regular" />}
                 >
                   {isFr ? `Ajouter un poste au lot ${ch.code}` : `إضافة بند في الفصل ${ch.code}`}
                 </Button>
@@ -392,7 +392,7 @@ export const FundChaptersSection: React.FC<FundChaptersSectionProps> = ({
                                     : []),
                                   {
                                     label: t.fund.reversalModalTitle,
-                                    icon: <ArrowUUpLeft className="w-4 h-4 text-[var(--bad)]" weight="bold" />,
+                                    icon: <ArrowUUpLeft className="w-4 h-4 text-[var(--bad)]" weight="regular" />,
                                     tone: 'danger',
                                     separatorBefore: Boolean(onCorrect),
                                     onClick: () => setReversalTarget(e),

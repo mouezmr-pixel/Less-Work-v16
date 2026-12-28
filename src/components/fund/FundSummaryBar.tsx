@@ -77,9 +77,9 @@ export const FundSummaryBar: React.FC<FundSummaryBarProps> = ({ summary }) => {
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold block">{t.fund.remainingBalanceLabel}</span>
-            {status === 'over' && <WarningCircle className="w-4 h-4 text-[var(--bad)]" weight="bold" aria-hidden="true" />}
-            {status === 'low' && <Warning className="w-4 h-4 text-[var(--warn)]" weight="bold" aria-hidden="true" />}
-            {status === 'ok' && <CheckCircle className="w-4 h-4 text-[var(--ok)]" weight="bold" aria-hidden="true" />}
+            {status === 'over' && <WarningCircle className="w-4 h-4 text-[var(--bad)]" weight="regular" aria-hidden="true" />}
+            {status === 'low' && <Warning className="w-4 h-4 text-[var(--warn)]" weight="regular" aria-hidden="true" />}
+            {status === 'ok' && <CheckCircle className="w-4 h-4 text-[var(--ok)]" weight="regular" aria-hidden="true" />}
           </div>
           <span className="text-base font-bold font-mono tabular-nums mt-1 block">
             <Money amount={remaining} />

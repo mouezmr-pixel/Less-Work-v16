@@ -186,7 +186,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
             setDisputeResolutionNote('');
             setIsDisputeReopenOpen(true);
           }}
-          icon={<ArrowUUpLeft className="w-4 h-4" weight="bold" />}
+          icon={<ArrowUUpLeft className="w-4 h-4" weight="regular" />}
         >
           {lang === 'fr' ? 'Résoudre et rouvrir' : 'تسوية الخلاف وإعادة فتح الملف'}
         </Button>
@@ -197,7 +197,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
       return (
         <div className="flex items-center gap-2 flex-wrap">
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface-subtle)] text-[var(--mute)] text-xs font-semibold border border-[var(--line)]">
-            <Lock className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />
+            <Lock className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
             <span>{cancelled ? getCloseReasonLabel(file.closeReason, lang) : t.badges.closed}</span>
           </span>
           {currentUser?.role === 'manager' && onReopenFile && (
@@ -205,7 +205,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
               variant="secondary"
               size="sm"
               onClick={onReopenFile}
-              icon={<ArrowUUpLeft className="w-4 h-4 ltr:rotate-180" weight="bold" />}
+              icon={<ArrowUUpLeft className="w-4 h-4 ltr:rotate-180" weight="regular" />}
             >
               {t.fileDetail.reopenFileAction}
             </Button>
@@ -222,7 +222,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
           variant="primary"
           size="sm"
           onClick={onAcceptQuote}
-          icon={<CheckCircle className="w-4 h-4" weight="bold" />}
+          icon={<CheckCircle className="w-4 h-4" weight="regular" />}
         >
           {t.fileDetail.quoteAcceptBtn}
         </Button>
@@ -235,7 +235,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
           variant="primary"
           size="sm"
           onClick={onCloseFile}
-          icon={<CheckSquare className="w-4 h-4" weight="bold" />}
+          icon={<CheckSquare className="w-4 h-4" weight="regular" />}
         >
           {t.fileDetail.closeFileAction}
         </Button>
@@ -247,7 +247,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
         variant="primary"
         size="sm"
         onClick={openQuickEdit}
-        icon={<PencilSimple className="w-4 h-4" weight="bold" />}
+        icon={<PencilSimple className="w-4 h-4" weight="regular" />}
       >
         {t.fileDetail.changeStatusLabel}
       </Button>
@@ -265,7 +265,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
         >
           <div className="space-y-1">
             <div className="text-xs sm:text-sm font-extrabold flex items-center gap-2">
-              <Prohibit className="w-4 h-4 shrink-0" weight="bold" />
+              <Prohibit className="w-4 h-4 shrink-0" weight="regular" />
               <span>
                 {lang === 'fr'
                   ? 'Dossier figé et clôturé en l’état — Litige financier'
@@ -324,7 +324,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
               title={t.common.back}
               aria-label={t.fileDetail.backToFiles}
             >
-              <ArrowRight className="w-4 h-4 ltr:rotate-180" weight="bold" aria-hidden="true" />
+              <ArrowRight className="w-4 h-4 ltr:rotate-180" weight="regular" aria-hidden="true" />
             </button>
 
             <div className="min-w-0">
@@ -357,7 +357,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
               triggerLabel={t.common.actions}
               triggerNode={
                 <span className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[var(--ink)]">
-                  <CaretDown className="w-3.5 h-3.5 text-[var(--mute)]" weight="bold" aria-hidden="true" />
+                  <CaretDown className="w-3.5 h-3.5 text-[var(--mute)]" weight="regular" aria-hidden="true" />
                   <span>{t.common.actions}</span>
                 </span>
               }
@@ -655,7 +655,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
       {/* 2. Single Authoritative "Next Step" Strip */}
       <div className="bg-[var(--brand-soft)] border border-[var(--info-line)] rounded-xl px-4 py-2.5 flex items-start sm:items-center justify-between gap-3 text-start">
         <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-          <Compass className="w-4 h-4 mt-0.5 sm:mt-0 text-[var(--brand-text)] shrink-0" weight="duotone" aria-hidden="true" />
+          <Compass className="w-4 h-4 mt-0.5 sm:mt-0 text-[var(--brand-text)] shrink-0" weight="regular" aria-hidden="true" />
           <span className="text-xs font-bold text-[var(--brand-soft-ink)] shrink-0">{t.dashboard.nextStepLabel}</span>
           <span className="text-xs font-semibold text-[var(--ink)] leading-snug sm:truncate">{nextStepText}</span>
         </div>

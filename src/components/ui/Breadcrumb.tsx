@@ -25,7 +25,7 @@ export const Breadcrumb: React.FC<BreadcrumbProps> = ({ items, className = '' })
           return (
             <li key={idx} className="inline-flex items-center gap-1.5">
               {idx > 0 && (
-                <CaretLeft className="w-3.5 h-3.5 text-[var(--mute)] shrink-0 ltr:rotate-180" weight="bold" aria-hidden="true" />
+                <CaretLeft className="w-3.5 h-3.5 text-[var(--mute)] shrink-0 ltr:rotate-180" weight="regular" aria-hidden="true" />
               )}
               {isLast || item.active ? (
                 <span className="font-semibold text-[var(--ink)]" aria-current="page">

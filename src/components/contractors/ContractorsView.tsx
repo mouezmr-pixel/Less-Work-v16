@@ -434,7 +434,7 @@ export const ContractorsView: React.FC<ContractorsViewProps> = ({
             variant="secondary"
             size="sm"
             onClick={() => navigate('/contractors')}
-            icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="bold" />}
+            icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="regular" />}
           >
             {t.contractors.backToDirectory}
           </Button>
@@ -445,7 +445,7 @@ export const ContractorsView: React.FC<ContractorsViewProps> = ({
                 variant="secondary"
                 size="sm"
                 onClick={() => handleOpenEditParty(contractor)}
-                icon={<PencilSimple className="w-4 h-4" weight="duotone" />}
+                icon={<PencilSimple className="w-4 h-4" weight="regular" />}
               >
                 {isFr ? 'Modifier' : 'تعديل البيانات'}
               </Button>
@@ -465,7 +465,7 @@ export const ContractorsView: React.FC<ContractorsViewProps> = ({
               variant="primary"
               size="sm"
               onClick={() => navigate(`/contractors/${contractor.id}/print`)}
-              icon={<Printer className="w-4 h-4" weight="duotone" />}
+              icon={<Printer className="w-4 h-4" weight="regular" />}
             >
               {isStore
                 ? isFr
@@ -540,7 +540,7 @@ export const ContractorsView: React.FC<ContractorsViewProps> = ({
         {/* Projects Breakdown Cards */}
         {projects.length === 0 ? (
           <EmptyState
-            icon={<FolderOpen className="w-8 h-8" weight="duotone" />}
+            icon={<FolderOpen className="w-8 h-8" weight="regular" />}
             title={isFr ? 'Aucun chantier rattaché à cet intervenant' : 'لا توجد مشاريع مرتبطة بهذا المتعامل بعد'}
             description={
               isFr
@@ -760,7 +760,7 @@ export const ContractorsView: React.FC<ContractorsViewProps> = ({
                               variant="secondary"
                               loading={addingWorkFileId === proj.fileId}
                               onClick={() => handleAddCraftsmanWorkItem(proj.fileId, contractor.id)}
-                              icon={<Plus className="w-3.5 h-3.5" weight="bold" />}
+                              icon={<Plus className="w-3.5 h-3.5" weight="regular" />}
                             >
                               {isFr ? 'Ajouter' : 'إضافة'}
                             </Button>
@@ -1045,7 +1045,7 @@ export const ContractorsView: React.FC<ContractorsViewProps> = ({
               variant="primary"
               size="md"
               onClick={() => setIsAddOpen(true)}
-              icon={<UserPlus className="w-4 h-4" weight="bold" />}
+              icon={<UserPlus className="w-4 h-4" weight="regular" />}
             >
               {t.contractors.addBtn}
             </Button>
@@ -1096,7 +1096,7 @@ export const ContractorsView: React.FC<ContractorsViewProps> = ({
         <PageSkeleton rows={4} />
       ) : filteredContractors.length === 0 ? (
         <EmptyState
-          icon={<Hammer className="w-8 h-8" weight="duotone" />}
+          icon={<Hammer className="w-8 h-8" weight="regular" />}
           title={t.contractors.emptyTitle}
           description={t.contractors.emptyDesc}
         />

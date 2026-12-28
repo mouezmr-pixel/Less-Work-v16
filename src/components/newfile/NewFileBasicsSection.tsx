@@ -141,7 +141,7 @@ export const NewFileBasicsSection: React.FC<NewFileBasicsSectionProps> = ({
                     : 'bg-[var(--surface)] text-[var(--mute)] border-[var(--line)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
                 }`}
               >
-                {isSelected && <Check className="w-3.5 h-3.5 text-[var(--brand-text)] shrink-0" weight="bold" aria-hidden="true" />}
+                {isSelected && <Check className="w-3.5 h-3.5 text-[var(--brand-text)] shrink-0" weight="regular" aria-hidden="true" />}
                 <span>{getLocalizedServiceName(s, lang)}</span>
               </button>
             );
@@ -218,7 +218,7 @@ export const NewFileBasicsSection: React.FC<NewFileBasicsSectionProps> = ({
                 className="p-2.5 rounded-lg bg-[var(--warn-bg)] border border-[var(--warn-line)] text-[var(--warn)] text-xs flex items-start gap-2"
                 role="alert"
               >
-                <Warning className="w-4 h-4 text-[var(--warn)] shrink-0 mt-0.5" weight="bold" aria-hidden="true" />
+                <Warning className="w-4 h-4 text-[var(--warn)] shrink-0 mt-0.5" weight="regular" aria-hidden="true" />
                 <span>{duplicateWarning}</span>
               </div>
             )}
@@ -270,7 +270,7 @@ export const NewFileBasicsSection: React.FC<NewFileBasicsSectionProps> = ({
               />
               <MagnifyingGlass
                 className="w-4 h-4 text-[var(--mute)] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                weight="bold"
+                weight="regular"
                 aria-hidden="true"
               />
             </div>

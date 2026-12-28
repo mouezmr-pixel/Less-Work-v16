@@ -205,7 +205,7 @@ export const WorkshopChaptersSection: React.FC<WorkshopChaptersSectionProps> = (
             size="sm"
             loading={isSaving}
             onClick={handleSave}
-            icon={<FloppyDisk className="w-4 h-4" weight="bold" />}
+            icon={<FloppyDisk className="w-4 h-4" weight="regular" />}
           >
             {t.settings.chaptersSaveBtn}
           </Button>
@@ -255,7 +255,7 @@ export const WorkshopChaptersSection: React.FC<WorkshopChaptersSectionProps> = (
               variant="secondary"
               size="md"
               className="w-full"
-              icon={<Plus className="w-4 h-4" weight="bold" />}
+              icon={<Plus className="w-4 h-4" weight="regular" />}
             >
               {t.settings.chaptersAddBtn}
             </Button>

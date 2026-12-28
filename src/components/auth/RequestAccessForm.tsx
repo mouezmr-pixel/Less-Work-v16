@@ -64,7 +64,7 @@ export const RequestAccessForm: React.FC<RequestAccessFormProps> = ({
         dir={dir}
       >
         <div className="w-12 h-12 rounded-xl bg-[var(--ok-bg)] border border-[var(--ok-line)] text-[var(--ok)] flex items-center justify-center mx-auto">
-          <CheckCircle className="w-6 h-6" weight="duotone" />
+          <CheckCircle className="w-6 h-6" weight="regular" />
         </div>
         <div className="space-y-1.5">
           <h3 className="text-base font-bold text-[var(--ink)]">

@@ -359,7 +359,7 @@ export const FundExpenseModal: React.FC<FundExpenseModalProps> = ({
                 onClick={() => setShowNewChapter((v) => !v)}
                 className="text-xs text-[var(--brand-text)] hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer"
               >
-                <Plus className="w-3 h-3" weight="bold" />
+                <Plus className="w-3 h-3" weight="regular" />
                 <span>{isFr ? 'Lot personnalisé' : 'فصل مخصص'}</span>
               </button>
             </div>

@@ -40,7 +40,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
         >
           <div className="max-w-md w-full bg-[var(--surface)] border border-[var(--line)] rounded-xl p-6 text-center space-y-4">
             <div className="w-12 h-12 rounded-xl bg-[var(--bad-bg)] border border-[var(--bad-line)] text-[var(--bad)] flex items-center justify-center mx-auto">
-              <WarningCircle className="w-6 h-6" weight="duotone" />
+              <WarningCircle className="w-6 h-6" weight="regular" />
             </div>
             <div className="space-y-1">
               <h1 className="text-lg font-bold text-[var(--ink)]">{dict.ui.errorBoundaryTitle}</h1>
@@ -54,7 +54,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
                 this.setState({ hasError: false, errorMessage: '' });
                 window.location.reload();
               }}
-              icon={<ArrowsClockwise className="w-4 h-4" weight="bold" />}
+              icon={<ArrowsClockwise className="w-4 h-4" weight="regular" />}
             >
               {dict.ui.errorBoundaryReload}
             </Button>

@@ -454,7 +454,7 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
               className="p-3 bg-[var(--bad-bg)] border border-[var(--bad-line)] rounded-lg flex items-start gap-2 text-xs font-semibold text-[var(--bad)]"
               role="alert"
             >
-              <WarningCircle className="w-4 h-4 shrink-0 mt-0.5" weight="bold" aria-hidden="true" />
+              <WarningCircle className="w-4 h-4 shrink-0 mt-0.5" weight="regular" aria-hidden="true" />
               <span>{globalError}</span>
             </div>
           )}
@@ -466,7 +466,7 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
                 className="p-3 bg-[var(--bad-bg)] border border-[var(--bad-line)] rounded-lg flex items-start gap-2 text-xs font-bold text-[var(--bad)]"
                 role="alert"
               >
-                <WarningCircle className="w-4 h-4 shrink-0 mt-0.5" weight="bold" aria-hidden="true" />
+                <WarningCircle className="w-4 h-4 shrink-0 mt-0.5" weight="regular" aria-hidden="true" />
                 <span>
                   {lang === 'fr'
                     ? 'Alerte : ce client possède un dossier en litige financier ou une créance impayée.'

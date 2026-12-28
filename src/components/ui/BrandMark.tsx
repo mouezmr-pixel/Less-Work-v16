@@ -34,7 +34,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
       className={`inline-flex items-center justify-center shrink-0 ${boxSizes[size]} ${variantClasses} ${className}`}
       aria-hidden="true"
     >
-      <Compass size={iconSizes[size]} weight="duotone" />
+      <Compass size={iconSizes[size]} weight="regular" />
     </div>
   );
 };

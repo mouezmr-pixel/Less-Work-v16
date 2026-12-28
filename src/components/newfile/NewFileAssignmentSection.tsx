@@ -109,9 +109,9 @@ export const NewFileAssignmentSection: React.FC<NewFileAssignmentSectionProps> =
         >
           <span>{t.files.extraOptionsToggle}</span>
           {isExtraOpen ? (
-            <CaretUp className="w-4 h-4 text-[var(--mute)]" weight="bold" aria-hidden="true" />
+            <CaretUp className="w-4 h-4 text-[var(--mute)]" weight="regular" aria-hidden="true" />
           ) : (
-            <CaretDown className="w-4 h-4 text-[var(--mute)]" weight="bold" aria-hidden="true" />
+            <CaretDown className="w-4 h-4 text-[var(--mute)]" weight="regular" aria-hidden="true" />
           )}
         </button>
 

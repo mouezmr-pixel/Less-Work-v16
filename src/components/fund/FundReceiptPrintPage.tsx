@@ -80,14 +80,14 @@ export const FundReceiptPrintPage: React.FC<FundReceiptPrintPageProps> = ({
         className="min-h-screen bg-[var(--bg)] py-10 px-4 flex flex-col items-center justify-center gap-4 text-center"
         dir={dir}
       >
-        <WarningCircle className="w-10 h-10 text-[var(--bad)]" weight="duotone" />
+        <WarningCircle className="w-10 h-10 text-[var(--bad)]" weight="regular" />
         <h1 className="text-lg font-bold text-[var(--ink)]">
           {lang === 'fr' ? 'Reçu introuvable' : 'لم يتم العثور على وصل الورشة المطلوب'}
         </h1>
         <Button
           variant="secondary"
           onClick={onBack}
-          icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="bold" />}
+          icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="regular" />}
         >
           {t.printDocs.backBtn}
         </Button>
@@ -146,7 +146,7 @@ export const FundReceiptPrintPage: React.FC<FundReceiptPrintPageProps> = ({
           variant="secondary"
           size="sm"
           onClick={onBack}
-          icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="bold" />}
+          icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="regular" />}
         >
           {t.printDocs.backBtn}
         </Button>
@@ -156,7 +156,7 @@ export const FundReceiptPrintPage: React.FC<FundReceiptPrintPageProps> = ({
             variant="primary"
             size="sm"
             onClick={() => window.print()}
-            icon={<Printer className="w-4 h-4" weight="duotone" />}
+            icon={<Printer className="w-4 h-4" weight="regular" />}
           >
             {isDocFr ? 'Imprimer le reçu' : 'طباعة الوصل'}
           </Button>

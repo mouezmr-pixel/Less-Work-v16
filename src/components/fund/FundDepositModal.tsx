@@ -119,7 +119,7 @@ export const FundDepositModal: React.FC<FundDepositModalProps> = ({
               size="sm"
               loading={isSubmitting}
               onClick={() => submitDeposit(true)}
-              icon={<Printer className="w-4 h-4" weight="duotone" />}
+              icon={<Printer className="w-4 h-4" weight="regular" />}
             >
               {isFr ? 'Encaisser & Imprimer reçu' : 'إيداع وطباعة وصل الاستلام'}
             </Button>

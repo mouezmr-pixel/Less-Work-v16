@@ -83,7 +83,7 @@ export const NewFileBudgetSection: React.FC<NewFileBudgetSectionProps> = ({
       {/* Header & Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Calculator className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" aria-hidden="true" />
+          <Calculator className="w-4 h-4 text-[var(--brand-text)]" weight="regular" aria-hidden="true" />
           <span className="text-xs font-bold text-[var(--ink)]">{t.files.budgetSectionTitle}</span>
         </div>
         <div className="flex items-center gap-1">
@@ -220,7 +220,7 @@ export const NewFileBudgetSection: React.FC<NewFileBudgetSectionProps> = ({
 
         {summary.feeNoteText && (
           <p className="text-xs text-[var(--mute)] pt-1 flex items-start gap-1.5">
-            <Info className="w-4 h-4 text-[var(--brand-text)] shrink-0 mt-0.5" weight="duotone" aria-hidden="true" />
+            <Info className="w-4 h-4 text-[var(--brand-text)] shrink-0 mt-0.5" weight="regular" aria-hidden="true" />
             <span>{summary.feeNoteText}</span>
           </p>
         )}

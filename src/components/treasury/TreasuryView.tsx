@@ -405,7 +405,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-[var(--brand-soft)] text-[var(--brand-text)] flex items-center justify-center shrink-0">
-              <Wallet className="w-6 h-6" weight="duotone" />
+              <Wallet className="w-6 h-6" weight="regular" />
             </div>
             <div>
               <h1 className="text-xl font-bold text-[var(--ink)]">
@@ -421,7 +421,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="primary" size="sm" onClick={openCreateModal}>
-              <Plus className="w-4 h-4" weight="bold" />
+              <Plus className="w-4 h-4" weight="regular" />
               <span>{isFr ? 'Enregistrer une charge' : 'تسجيل مصروف مكتب'}</span>
             </Button>
             <Button variant="secondary" size="sm" onClick={handleExportCsv} disabled={!overview}>
@@ -436,7 +436,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
         </div>
 
         {/* Period Filter Strip */}
-        <Card className="p-3 flex flex-wrap items-center justify-between gap-3">
+        <Card className="ap-filters p-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [

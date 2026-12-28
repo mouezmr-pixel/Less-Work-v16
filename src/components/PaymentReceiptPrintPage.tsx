@@ -44,11 +44,11 @@ export const PaymentReceiptPrintPage: React.FC<PaymentReceiptPrintPageProps> = (
   if (!payment) {
     return (
       <div className="min-h-screen bg-[var(--bg)] py-10 px-4 flex flex-col items-center justify-center gap-4 text-center" dir={dir}>
-        <WarningCircle className="w-10 h-10 text-[var(--bad)]" weight="duotone" />
+        <WarningCircle className="w-10 h-10 text-[var(--bad)]" weight="regular" />
         <h1 className="text-lg font-bold text-[var(--ink)]">
           {lang === 'fr' ? 'Encaissement introuvable' : 'لم يتم العثور على الدفعة المطلوبة'}
         </h1>
-        <Button variant="secondary" onClick={onBack} icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="bold" />}>
+        <Button variant="secondary" onClick={onBack} icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="regular" />}>
           {t.printDocs.backBtn}
         </Button>
       </div>
@@ -114,7 +114,7 @@ export const PaymentReceiptPrintPage: React.FC<PaymentReceiptPrintPageProps> = (
           variant="secondary"
           size="md"
           onClick={onBack}
-          icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="bold" />}
+          icon={<ArrowRight className="w-4 h-4 ltr:rotate-180" weight="regular" />}
         >
           {t.printDocs.backBtn}
         </Button>
@@ -130,7 +130,7 @@ export const PaymentReceiptPrintPage: React.FC<PaymentReceiptPrintPageProps> = (
             size="md"
             disabled={isVoidOrReversed}
             onClick={() => window.print()}
-            icon={<Printer className="w-4 h-4" weight="bold" />}
+            icon={<Printer className="w-4 h-4" weight="regular" />}
           >
             {isVoidOrReversed
               ? isDocFr ? 'Reçu annulé (non imprimable)' : 'الوصل ملغى (لا يطبع)'

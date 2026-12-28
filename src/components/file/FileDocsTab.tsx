@@ -312,7 +312,7 @@ export const FileDocsTab: React.FC<FileDocsTabProps> = ({ file, documents, curre
             variant="primary"
             size="sm"
             onClick={handleOpenDocModal}
-            icon={<UploadSimple className="w-4 h-4" weight="bold" />}
+            icon={<UploadSimple className="w-4 h-4" weight="regular" />}
           >
             {t.fileDetail.uploadDocBtn}
           </Button>
@@ -403,7 +403,7 @@ export const FileDocsTab: React.FC<FileDocsTabProps> = ({ file, documents, curre
                         }`}
                       >
                         {doc.isPublishedToClient ? (
-                          <Eye className="w-4 h-4" weight="duotone" aria-hidden="true" />
+                          <Eye className="w-4 h-4" weight="regular" aria-hidden="true" />
                         ) : (
                           <EyeSlash className="w-4 h-4" weight="regular" aria-hidden="true" />
                         )}
@@ -451,7 +451,7 @@ export const FileDocsTab: React.FC<FileDocsTabProps> = ({ file, documents, curre
 
           {documents.length === 0 && (
             <EmptyState
-              icon={<FileText className="w-7 h-7" weight="duotone" />}
+              icon={<FileText className="w-7 h-7" weight="regular" />}
               title={t.fileDetail.noDocsYet}
               description={
                 isFr
@@ -464,7 +464,7 @@ export const FileDocsTab: React.FC<FileDocsTabProps> = ({ file, documents, curre
                     variant="secondary"
                     size="sm"
                     onClick={handleOpenDocModal}
-                    icon={<UploadSimple className="w-4 h-4" weight="bold" />}
+                    icon={<UploadSimple className="w-4 h-4" weight="regular" />}
                   >
                     {t.fileDetail.uploadDocBtn}
                   </Button>
@@ -607,7 +607,7 @@ export const FileDocsTab: React.FC<FileDocsTabProps> = ({ file, documents, curre
             {selectedFile ? (
               <div className="p-3 rounded-xl border border-[var(--info-line)] bg-[var(--info-bg)] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <FileText className="w-5 h-5 text-[var(--brand-text)] shrink-0" weight="duotone" />
+                  <FileText className="w-5 h-5 text-[var(--brand-text)] shrink-0" weight="regular" />
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[var(--ink)] truncate" dir="ltr">
                       {selectedFile.name}
@@ -628,7 +628,7 @@ export const FileDocsTab: React.FC<FileDocsTabProps> = ({ file, documents, curre
                     setSelectedFile(null);
                     if (fileInputRef.current) fileInputRef.current.value = '';
                   }}
-                  icon={<X className="w-4 h-4" weight="bold" />}
+                  icon={<X className="w-4 h-4" weight="regular" />}
                 >
                   {isFr ? 'Changer' : 'تغيير'}
                 </Button>
@@ -655,7 +655,7 @@ export const FileDocsTab: React.FC<FileDocsTabProps> = ({ file, documents, curre
                     : 'border-[var(--line)] bg-[var(--surface-subtle)] hover:border-[var(--brand-text)]'
                 }`}
               >
-                <CloudArrowUp className="w-7 h-7 mx-auto text-[var(--brand-text)]" weight="duotone" />
+                <CloudArrowUp className="w-7 h-7 mx-auto text-[var(--brand-text)]" weight="regular" />
                 <span className="block text-xs font-bold text-[var(--ink)]">
                   {t.fileDetail.docDropzoneHint}
                 </span>

@@ -91,7 +91,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 className="shrink-0 min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-[var(--mute)] hover:text-[var(--ink)] rounded-lg transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] -my-1 -me-1 cursor-pointer"
                 aria-label={t.ui.closeToastAria}
               >
-                <X className="w-3.5 h-3.5" weight="bold" />
+                <X className="w-3.5 h-3.5" weight="regular" />
               </button>
             </div>
           );

@@ -291,7 +291,7 @@ export const DesignSystemPreview: React.FC<{ onBack: () => void }> = ({ onBack }
                             className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-[var(--mute)] hover:text-[var(--ink)] rounded cursor-pointer"
                             aria-label="قائمة المزيد"
                           >
-                            <DotsThreeVertical className="w-4 h-4" weight="bold" />
+                            <DotsThreeVertical className="w-4 h-4" weight="regular" />
                           </button>
                           {openRowMenu === row.id && (
                             <div className="absolute start-0 top-full mt-1 w-44 bg-[var(--surface)] border border-[var(--line)] rounded-lg shadow-sm z-20 py-1 text-start">

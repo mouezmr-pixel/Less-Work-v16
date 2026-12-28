@@ -100,7 +100,7 @@ export const FileAddendaSection: React.FC<FileAddendaSectionProps> = ({
             variant="secondary"
             size="sm"
             onClick={onOpenModal}
-            icon={<Plus className="w-4 h-4" weight="bold" />}
+            icon={<Plus className="w-4 h-4" weight="regular" />}
           >
             {t.fileDetail.newAddendumBtn}
           </Button>
@@ -119,7 +119,7 @@ export const FileAddendaSection: React.FC<FileAddendaSectionProps> = ({
                   <span className="font-bold text-[var(--ink)] inline-flex items-center gap-1.5 flex-wrap">
                     <span>{isFr ? 'Révision honoraires :' : 'تعديل الأتعاب:'}</span>
                     <Money amount={ad.previousFeeTotal} />
-                    <ArrowLeft className="w-3.5 h-3.5 text-[var(--mute)] shrink-0 ltr:rotate-180" weight="bold" aria-hidden="true" />
+                    <ArrowLeft className="w-3.5 h-3.5 text-[var(--mute)] shrink-0 ltr:rotate-180" weight="regular" aria-hidden="true" />
                     <Money amount={ad.newFeeTotal} />
                   </span>
                   <Tag
@@ -156,7 +156,7 @@ export const FileAddendaSection: React.FC<FileAddendaSectionProps> = ({
         </div>
       ) : (
         <EmptyState
-          icon={<FilePlus className="w-6 h-6" weight="duotone" />}
+          icon={<FilePlus className="w-6 h-6" weight="regular" />}
           title={t.fileDetail.noAddendaYet}
           description={
             isFr

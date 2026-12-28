@@ -282,7 +282,7 @@
 }
 
 /* The sidebar becomes a top bar only where all the items fit on one line. */
-@media screen and (min-width: 1280px) {
+@media screen and (min-width: 768px) {
   :root[data-template="apple"] .app-aside { flex-direction: row; align-items: center; inset-inline: 0; bottom: auto; width: 100%; height: 64px; gap: .75rem; padding-inline: 1rem; border: 0; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); }
   :root[data-template="apple"] .app-aside > div { display: flex; align-items: center; gap: .75rem; border: 0; padding: 0; background: transparent; }
   :root[data-template="apple"] .app-aside > div:first-child { flex: 1; min-width: 0; }
@@ -379,3 +379,65 @@
 }
 @keyframes ap-in { from { opacity: 0; translate: 0 8px; } }
 @keyframes ap-sheet { from { opacity: 0; translate: 0 48px; } }
+
+/* Apple HIG consistency layer: one typeface, one type scale, one icon weight. */
+@media screen {
+  :root[data-template="apple"] {
+    --font-sans: -apple-system, BlinkMacSystemFont, 'IBM Plex Sans Arabic', 'IBM Plex Sans', system-ui, sans-serif;
+    --font-mono: var(--font-sans);
+    --text-xs: .8125rem;  --text-xs--line-height: 1.25rem;
+    --text-sm: .9375rem;  --text-sm--line-height: 1.375rem;
+    --text-base: 1.0625rem; --text-base--line-height: 1.625rem;
+    --font-weight-semibold: 600; --font-weight-bold: 600; --font-weight-extrabold: 700; --font-weight-black: 700;
+  }
+  :root[data-template="apple"] :is(body,h1,h2,h3,h4,nav,button,input,select,textarea) { font-family: var(--font-sans); }
+  :root[data-template="apple"] body { font-size: .9375rem; line-height: 1.6; }
+  :root[data-template="apple"] * { letter-spacing: 0 !important; }
+  :root[data-template="apple"] .font-mono { font-variant-numeric: tabular-nums; }
+  :root[data-template="apple"] :is(.text-\[10px\],.text-\[11px\]) { font-size: .75rem; }
+  :root[data-template="apple"] :is(button,a) svg { flex-shrink: 0; vertical-align: middle; display: inline-block; }
+  :root[data-template="apple"] .ui-tag, :root[data-template="apple"] td .rounded-full { white-space: nowrap; }
+  :root[data-template="apple"] .ui-table { -webkit-overflow-scrolling: touch; }
+}
+/* Phones and tablets: 44pt targets, 16px+ inputs (no iOS zoom), safe areas. */
+@media screen and (pointer: coarse) {
+  :root[data-template="apple"] :is(button, [role="tab"], select, input:not([type="checkbox"],[type="radio"])) { min-height: 44px; min-width: 44px; }
+  :root[data-template="apple"] :is(input,select,textarea) { font-size: 1.0625rem; }
+}
+@media screen and (max-width: 767px) {
+  :root[data-template="apple"] main h1 { font-size: 1.75rem; }
+  :root[data-template="apple"] main table { min-width: 36rem; }
+  :root[data-template="apple"] .ap-tabbar { padding-bottom: env(safe-area-inset-bottom, 0px); }
+}
+
+/* Tablet and small laptop: two-row top bar instead of the side bar. */
+@media screen and (min-width: 768px) and (max-width: 1279px) {
+  :root[data-template="apple"] .app-aside { height: 116px; align-items: flex-start; padding-top: .5rem; }
+  :root[data-template="apple"] .app-aside > div:first-child { flex-wrap: wrap; row-gap: .5rem; }
+  :root[data-template="apple"] .app-aside nav { flex: 0 0 100%; max-width: 100%; overflow-x: auto; justify-content: safe center; }
+  :root[data-template="apple"] .app-content { padding-top: 116px; }
+}
+@media screen {
+  :root[data-template="apple"] td .font-mono, :root[data-template="apple"] td.font-mono { white-space: nowrap; }
+  :root[data-template="apple"] [role="tab"] { flex: 0 0 auto; }
+}
+@media screen and (max-width: 767px) {
+  :root[data-template="apple"] .ap-scrollrow { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  :root[data-template="apple"] .ap-scrollrow > * { flex: 0 0 auto; }
+  :root[data-template="apple"] .ap-filters > :first-child { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; white-space: nowrap; }
+}
+@media screen and (pointer: coarse) {
+  :root[data-template="apple"] :is(.app-aside, .app-toolbar, main) a[href] { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; }
+  :root[data-template="apple"] main td a[href] { display: inline-flex; }
+}
+@media screen and (min-width: 768px) and (max-width: 1279px) {
+  :root[data-template="apple"] .app-aside { height: 132px; }
+  :root[data-template="apple"] .app-content { padding-top: 132px; }
+  :root[data-template="apple"] .app-aside nav a { padding-inline: .5rem; }
+}
+@media screen and (max-width: 767px) {
+  :root[data-template="apple"] .ap-filters > :first-child > * { flex: 0 0 auto; }
+}
+@media screen and (min-width: 768px) and (max-width: 1279px) {
+  :root[data-template="apple"] .app-aside > div:last-child { position: absolute; top: .5rem; inset-inline-end: 1rem; }
+}

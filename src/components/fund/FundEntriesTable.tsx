@@ -315,7 +315,7 @@ export const FundEntriesTable: React.FC<FundEntriesTableProps> = ({
                             onClick={() => onPrintReceipt(e.id)}
                             className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-text)] hover:underline cursor-pointer"
                           >
-                            <Printer className="w-3.5 h-3.5" weight="duotone" aria-hidden="true" />
+                            <Printer className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                             <span>
                               {e.type === 'owner_refund'
                                 ? isFr
@@ -333,7 +333,7 @@ export const FundEntriesTable: React.FC<FundEntriesTableProps> = ({
                             onClick={() => setSelectedPhoto(e.receiptPhotoUrl || null)}
                             className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-text)] hover:underline transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] cursor-pointer"
                           >
-                            <ImageIcon className="w-3.5 h-3.5" weight="duotone" aria-hidden="true" />
+                            <ImageIcon className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                             <span>{t.fund.viewReceiptBtn}</span>
                           </button>
                         )}
@@ -444,7 +444,7 @@ export const FundEntriesTable: React.FC<FundEntriesTableProps> = ({
                                     onClick={() => onSettleDebt(e, entryDebtStatus[e.id].remainingOnCommitment)}
                                     className="px-2 py-0.5 rounded bg-[var(--brand-soft)] text-[var(--brand-soft-ink)] text-xs font-bold hover:underline cursor-pointer inline-flex items-center gap-1"
                                   >
-                                    <HandCoins className="w-3 h-3" weight="duotone" />
+                                    <HandCoins className="w-3 h-3" weight="regular" />
                                     <span>{isFr ? 'Régler un solde' : 'تسديد دفعة من المتبقي'}</span>
                                   </button>
                                 )}
@@ -485,7 +485,7 @@ export const FundEntriesTable: React.FC<FundEntriesTableProps> = ({
                                 onClick={() => onPrintReceipt(e.id)}
                                 className="px-2.5 py-1 rounded-md border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-text)]"
                               >
-                                <Printer className="w-3.5 h-3.5" weight="duotone" aria-hidden="true" />
+                                <Printer className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                                 <span>
                                   {e.type === 'owner_refund'
                                     ? isFr
@@ -503,7 +503,7 @@ export const FundEntriesTable: React.FC<FundEntriesTableProps> = ({
                                 onClick={() => setSelectedPhoto(e.receiptPhotoUrl || null)}
                                 className="px-2.5 py-1 rounded-md border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-subtle)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-text)]"
                               >
-                                <ImageIcon className="w-3.5 h-3.5" weight="duotone" aria-hidden="true" />
+                                <ImageIcon className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                                 <span>{t.fund.viewReceiptBtn}</span>
                               </button>
                             ) : !((e.type === 'deposit' || e.type === 'owner_refund') && onPrintReceipt) ? (
@@ -528,7 +528,7 @@ export const FundEntriesTable: React.FC<FundEntriesTableProps> = ({
                                   : []),
                                 {
                                   label: t.fund.reversalModalTitle,
-                                  icon: <ArrowUUpLeft className="w-4 h-4 text-[var(--bad)]" weight="bold" />,
+                                  icon: <ArrowUUpLeft className="w-4 h-4 text-[var(--bad)]" weight="regular" />,
                                   tone: 'danger',
                                   separatorBefore: Boolean(onCorrect),
                                   onClick: () => setReversalTarget(e),

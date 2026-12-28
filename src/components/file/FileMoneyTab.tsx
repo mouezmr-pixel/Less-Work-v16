@@ -79,7 +79,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
         className="bg-[var(--surface)] rounded-xl border border-[var(--line)] p-8 text-center text-[var(--mute)] space-y-2"
         dir={dir}
       >
-        <Lock className="w-8 h-8 mx-auto text-[var(--mute)]" weight="duotone" aria-hidden="true" />
+        <Lock className="w-8 h-8 mx-auto text-[var(--mute)]" weight="regular" aria-hidden="true" />
         <h3 className="text-base font-bold text-[var(--ink)]">
           {isFr ? 'Données financières protégées' : 'بيانات مالية محمية'}
         </h3>
@@ -282,7 +282,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                 role="alert"
               >
                 <div className="flex items-center gap-2">
-                  <WarningCircle className="w-4 h-4 shrink-0" weight="bold" aria-hidden="true" />
+                  <WarningCircle className="w-4 h-4 shrink-0" weight="regular" aria-hidden="true" />
                   <span>
                     {isFr
                       ? 'Alerte gérant : les dépenses et honoraires dépassent les avances reçues de '
@@ -500,7 +500,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
         <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <CalendarCheck className="w-4 h-4 text-[var(--brand-text)] shrink-0" weight="duotone" aria-hidden="true" />
+              <CalendarCheck className="w-4 h-4 text-[var(--brand-text)] shrink-0" weight="regular" aria-hidden="true" />
               <h3 className="text-xs sm:text-sm font-bold text-[var(--ink)]">
                 {t.fileDetail.dueSchedulerTitle}
               </h3>
@@ -559,7 +559,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                 variant="secondary"
                 loading={isSavingSchedule}
                 onClick={() => handleSaveSchedule(false)}
-                icon={<FloppyDisk className="w-3.5 h-3.5" weight="bold" />}
+                icon={<FloppyDisk className="w-3.5 h-3.5" weight="regular" />}
               >
                 {t.fileDetail.saveDueBtn}
               </Button>
@@ -614,7 +614,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
           <div>
             <h3 className="text-xs sm:text-sm font-bold text-[var(--ink)] flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" />
+              <Receipt className="w-4 h-4 text-[var(--brand-text)]" weight="regular" />
               <span>{t.fileDetail.officeCostsTitle}</span>
             </h3>
             <p className="text-xs text-[var(--mute)] mt-0.5">{t.fileDetail.officeCostsSubtitle}</p>
@@ -624,7 +624,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
             type="button"
             variant="secondary"
             size="sm"
-            icon={<Plus className="w-3.5 h-3.5" weight="bold" />}
+            icon={<Plus className="w-3.5 h-3.5" weight="regular" />}
             onClick={() => {
               setCostDate(getAlgeriaTodayIso());
               setCostCategory('subcontract_bet');

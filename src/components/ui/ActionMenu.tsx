@@ -263,7 +263,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
         onClick={handleToggle}
         className={className || defaultTriggerClasses}
       >
-        {triggerNode || <DotsThreeVertical className="w-4 h-4" weight="bold" />}
+        {triggerNode || <DotsThreeVertical className="w-4 h-4" weight="regular" />}
       </button>
       {renderContent()}
     </>

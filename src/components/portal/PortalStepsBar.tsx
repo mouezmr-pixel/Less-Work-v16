@@ -54,7 +54,7 @@ export const PortalStepsBar: React.FC<PortalStepsBarProps> = ({
                       : 'bg-[var(--surface)] border border-[var(--line)] text-[var(--mute)]'
                   }`}
                 >
-                  {isDone ? <Check className="w-4 h-4" weight="bold" /> : <Num value={s.num} />}
+                  {isDone ? <Check className="w-4 h-4" weight="regular" /> : <Num value={s.num} />}
                 </div>
                 <span
                   className={`mt-2 text-xs text-center leading-tight line-clamp-2 px-0.5 ${

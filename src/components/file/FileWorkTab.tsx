@@ -301,7 +301,7 @@ export const FileWorkTab: React.FC<FileWorkTabProps> = ({
                 variant="primary"
                 size="sm"
                 onClick={handleOpenTaskModal}
-                icon={<Plus className="w-4 h-4" weight="bold" />}
+                icon={<Plus className="w-4 h-4" weight="regular" />}
               >
                 {t.fileDetail.addTaskBtn}
               </Button>
@@ -349,7 +349,7 @@ export const FileWorkTab: React.FC<FileWorkTabProps> = ({
                         : 'border-[var(--mute)]/60 bg-[var(--surface)] hover:border-[var(--brand-text)]'
                     }`}
                   >
-                    {isDone && <Check className="w-4 h-4" weight="bold" aria-hidden="true" />}
+                    {isDone && <Check className="w-4 h-4" weight="regular" aria-hidden="true" />}
                   </button>
 
                   <div className="space-y-2 min-w-0 flex-1">
@@ -483,7 +483,7 @@ export const FileWorkTab: React.FC<FileWorkTabProps> = ({
                     }`}
                   >
                     {task.publishedToClient ? (
-                      <Eye className="w-4 h-4" weight="duotone" aria-hidden="true" />
+                      <Eye className="w-4 h-4" weight="regular" aria-hidden="true" />
                     ) : (
                       <EyeSlash className="w-4 h-4" weight="regular" aria-hidden="true" />
                     )}
@@ -506,7 +506,7 @@ export const FileWorkTab: React.FC<FileWorkTabProps> = ({
           })}
           {tasks.length === 0 && (
             <EmptyState
-              icon={<FileText className="w-7 h-7" weight="duotone" />}
+              icon={<FileText className="w-7 h-7" weight="regular" />}
               title={t.fileDetail.noTasksYet}
               description={
                 isFr
@@ -519,7 +519,7 @@ export const FileWorkTab: React.FC<FileWorkTabProps> = ({
                     variant="secondary"
                     size="sm"
                     onClick={handleOpenTaskModal}
-                    icon={<Plus className="w-4 h-4" weight="bold" />}
+                    icon={<Plus className="w-4 h-4" weight="regular" />}
                   >
                     {t.fileDetail.addTaskBtn}
                   </Button>
@@ -588,7 +588,7 @@ export const FileWorkTab: React.FC<FileWorkTabProps> = ({
                       : 'border-[var(--line)] bg-[var(--surface)]'
                   }`}
                 >
-                  {item.isCompleted && <Check className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />}
+                  {item.isCompleted && <Check className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />}
                 </span>
                 <span className="font-semibold text-[var(--ink)]">
                   {localizeSystemText(item.label, lang)}

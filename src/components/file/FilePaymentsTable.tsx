@@ -225,7 +225,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
             variant="primary"
             size="sm"
             onClick={openPaymentModal}
-            icon={<Plus className="w-4 h-4" weight="bold" />}
+            icon={<Plus className="w-4 h-4" weight="regular" />}
           >
             {t.fileDetail.recordPaymentBtn}
           </Button>
@@ -296,7 +296,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
                         onClick={() => navigate(`/files/${file.id}/payments/${tx.id}/print`)}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-text)] hover:underline transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] cursor-pointer"
                       >
-                        <Printer className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />
+                        <Printer className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                         <span>{t.fileDetail.printReceiptBtn}</span>
                       </button>
                     )}
@@ -306,7 +306,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
                         onClick={() => openCorrectModal(tx)}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink)] hover:underline cursor-pointer"
                       >
-                        <PencilSimple className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />
+                        <PencilSimple className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                         <span>{t.fileDetail.correctEntryBtn}</span>
                       </button>
                     )}
@@ -327,7 +327,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
         })}
         {visibleTransactions.length === 0 && (
           <EmptyState
-            icon={<Receipt className="w-6 h-6" weight="duotone" />}
+            icon={<Receipt className="w-6 h-6" weight="regular" />}
             title={t.fileDetail.noPaymentsYet}
             description={
               isFr
@@ -462,7 +462,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
               <TableRow>
                 <TableCell colSpan={7} className="p-4">
                   <EmptyState
-                    icon={<Receipt className="w-6 h-6" weight="duotone" />}
+                    icon={<Receipt className="w-6 h-6" weight="regular" />}
                     title={t.fileDetail.noPaymentsYet}
                     description={
                       isFr

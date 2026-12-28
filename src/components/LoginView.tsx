@@ -257,7 +257,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   dir={dir}
                 >
                   <div className="w-11 h-11 rounded-xl bg-[var(--warn-bg)] border border-[var(--warn-line)] text-[var(--warn)] flex items-center justify-center mx-auto">
-                    <Lock className="w-5 h-5" weight="duotone" />
+                    <Lock className="w-5 h-5" weight="regular" />
                   </div>
                   <p className="text-sm font-semibold text-[var(--ink)] leading-relaxed">
                     {t.auth.requestsClosedBody}

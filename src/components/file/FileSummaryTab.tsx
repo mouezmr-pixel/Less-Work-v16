@@ -708,7 +708,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
             <div className="p-3.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)]">
               <span className="text-xs text-[var(--mute)] font-semibold flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5" weight="duotone" aria-hidden="true" />
+                <MapPin className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                 <span>{t.fileDetail.summaryPropertyLabel}</span>
               </span>
               <span className="text-sm font-bold text-[var(--ink)] mt-1.5 block">
@@ -862,7 +862,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
               file.kind === 'office' && (
                 <div className="sm:col-span-2 p-4 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
-                    <Calculator className="w-5 h-5 text-[var(--brand-text)] shrink-0" weight="duotone" aria-hidden="true" />
+                    <Calculator className="w-5 h-5 text-[var(--brand-text)] shrink-0" weight="regular" aria-hidden="true" />
                     <div>
                       <span className="text-xs font-bold text-[var(--ink)] block">
                         {t.fileDetail.estimateSectionTitle}
@@ -885,7 +885,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
 
             {originFile && (
               <div className="sm:col-span-2 p-3.5 rounded-lg bg-[var(--info-bg)] border border-[var(--info-line)] flex items-center gap-2.5">
-                <FolderSimple className="w-4 h-4 text-[var(--info)] shrink-0" weight="duotone" aria-hidden="true" />
+                <FolderSimple className="w-4 h-4 text-[var(--info)] shrink-0" weight="regular" aria-hidden="true" />
                 <div>
                   <span className="text-xs font-semibold text-[var(--info)] block">
                     {t.fileDetail.summaryLinkedStudy}
@@ -901,7 +901,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
             <div className="sm:col-span-2 p-4 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[var(--ink)] flex items-center gap-1.5">
-                  <Blueprint className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" aria-hidden="true" />
+                  <Blueprint className="w-4 h-4 text-[var(--brand-text)]" weight="regular" aria-hidden="true" />
                   <span>{isFr ? 'Programme architectural' : 'المختصر المعماري'}</span>
                 </span>
                 {canEditEstimate && (
@@ -981,7 +981,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
           {/* Last 5 Chronological Events */}
           <div className="pt-4 border-t border-[var(--line)]">
             <h3 className="text-xs font-bold text-[var(--ink)] mb-2.5 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-[var(--mute)]" weight="duotone" aria-hidden="true" />
+              <Clock className="w-3.5 h-3.5 text-[var(--mute)]" weight="regular" aria-hidden="true" />
               <span>{t.fileDetail.recentEventsTitle}</span>
             </h3>
             <div className="space-y-2">
@@ -991,7 +991,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
                   className="p-2.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] text-xs flex items-center justify-between gap-3"
                 >
                   <div className="flex items-start gap-2 min-w-0">
-                    <CheckCircle className="w-3.5 h-3.5 text-[var(--brand-text)] shrink-0 mt-0.5" weight="duotone" aria-hidden="true" />
+                    <CheckCircle className="w-3.5 h-3.5 text-[var(--brand-text)] shrink-0 mt-0.5" weight="regular" aria-hidden="true" />
                     <div className="min-w-0">
                       <span className="font-semibold text-[var(--ink)] block truncate">{evt.title}</span>
                       <span className="text-xs text-[var(--mute)]">

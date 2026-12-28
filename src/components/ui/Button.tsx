@@ -65,11 +65,11 @@ const ClassicButton: React.FC<ButtonProps> = ({
       {...props}
     >
       {loading ? (
-        <CircleNotch className="w-4 h-4 animate-spin shrink-0" weight="bold" aria-hidden="true" />
+        <CircleNotch className="w-4 h-4 animate-spin shrink-0" weight="regular" aria-hidden="true" />
       ) : (
         icon && <span className="inline-flex shrink-0">{icon}</span>
       )}
-      <span>{children}</span>
+      <span className="inline-flex items-center justify-center gap-[inherit] whitespace-nowrap">{children}</span>
     </button>
   );
 };

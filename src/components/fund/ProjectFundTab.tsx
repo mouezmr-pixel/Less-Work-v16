@@ -457,7 +457,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
                 variant="secondary"
                 size="sm"
                 onClick={handleOpenEditBudget}
-                icon={<SlidersHorizontal className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" />}
+                icon={<SlidersHorizontal className="w-4 h-4 text-[var(--brand-text)]" weight="regular" />}
               >
                 {isFr ? 'Budget & Taux' : 'تعديل الميزانية والنسبة'}
               </Button>
@@ -472,7 +472,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
                 }`}
               >
                 {file.portalShowWorkshopReport ? (
-                  <Eye className="w-4 h-4" weight="duotone" />
+                  <Eye className="w-4 h-4" weight="regular" />
                 ) : (
                   <EyeSlash className="w-4 h-4" weight="regular" />
                 )}
@@ -489,7 +489,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
             variant="secondary"
             size="sm"
             onClick={() => navigate(`/files/${file.id}/workshop-report/print`)}
-            icon={<Printer className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" />}
+            icon={<Printer className="w-4 h-4 text-[var(--brand-text)]" weight="regular" />}
           >
             {t.fund.printReportBtn}
           </Button>
@@ -532,7 +532,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
                 : 'text-[var(--mute)] hover:text-[var(--ink)]'
             }`}
           >
-            <ChartPieSlice className="w-4 h-4" weight="duotone" />
+            <ChartPieSlice className="w-4 h-4" weight="regular" />
             <span>{t.fund.tabStory}</span>
           </button>
           <button
@@ -544,7 +544,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
                 : 'text-[var(--mute)] hover:text-[var(--ink)]'
             }`}
           >
-            <Coins className="w-4 h-4" weight="duotone" />
+            <Coins className="w-4 h-4" weight="regular" />
             <span>{t.fund.filterDeposits}</span>
           </button>
           {canDeposit && (
@@ -557,7 +557,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
                   : 'text-[var(--mute)] hover:text-[var(--ink)]'
               }`}
             >
-              <HandCoins className="w-4 h-4" weight="duotone" />
+              <HandCoins className="w-4 h-4" weight="regular" />
               <span>{isFr ? 'Prélèvements bureau' : 'اقتطاعات المكتب'}</span>
             </button>
           )}
@@ -570,7 +570,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
                 : 'text-[var(--mute)] hover:text-[var(--ink)]'
             }`}
           >
-            <BookOpen className="w-4 h-4" weight="duotone" />
+            <BookOpen className="w-4 h-4" weight="regular" />
             <span>{t.fund.tabChapters}</span>
           </button>
           <button
@@ -582,7 +582,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
                 : 'text-[var(--mute)] hover:text-[var(--ink)]'
             }`}
           >
-            <Users className="w-4 h-4" weight="duotone" />
+            <Users className="w-4 h-4" weight="regular" />
             <span>{t.fund.tabWorkers}</span>
           </button>
         </div>
@@ -596,7 +596,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
               onClick={() =>
                 handleOpenExpense(selectedChapterCode !== 'all' ? selectedChapterCode : '02')
               }
-              icon={<Receipt className="w-5 h-5" weight="bold" />}
+              icon={<Receipt className="w-5 h-5" weight="regular" />}
             >
               {t.fund.addExpenseBtn}
             </Button>
@@ -607,7 +607,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
               size="sm"
               className="min-h-[40px] font-bold border-[var(--brand-text)]/40 text-[var(--brand-soft-ink)] bg-[var(--brand-soft)]/50"
               onClick={() => setIsDepositModalOpen(true)}
-              icon={<Plus className="w-4 h-4" weight="bold" />}
+              icon={<Plus className="w-4 h-4" weight="regular" />}
             >
               {t.fund.addDepositBtn}
             </Button>
@@ -618,19 +618,19 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
               items={[
                 {
                   label: isFr ? 'Prélèvement bureau' : 'اقتطاع أتعاب المكتب',
-                  icon: <HandCoins className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" />,
+                  icon: <HandCoins className="w-4 h-4 text-[var(--brand-text)]" weight="regular" />,
                   hidden: !canDeposit,
                   onClick: () => setIsWithdrawalModalOpen(true),
                 },
                 {
                   label: isFr ? 'Rembourser reliquat' : 'إرجاع فائض للمالك',
-                  icon: <ArrowUUpLeft className="w-4 h-4 text-[var(--warn)]" weight="bold" />,
+                  icon: <ArrowUUpLeft className="w-4 h-4 text-[var(--warn)]" weight="regular" />,
                   hidden: !canDeposit || summary.actualCashInFund <= 0,
                   onClick: () => setIsOwnerRefundModalOpen(true),
                 },
                 {
                   label: t.fund.typeRefund,
-                  icon: <ArrowUUpLeft className="w-4 h-4 text-[var(--ok)]" weight="bold" />,
+                  icon: <ArrowUUpLeft className="w-4 h-4 text-[var(--ok)]" weight="regular" />,
                   hidden: !canSpend,
                   onClick: handleOpenRefund,
                 },

@@ -122,7 +122,7 @@ export const InviteAcceptView: React.FC<InviteAcceptViewProps> = ({
           onClick={() => navigate('/login')}
           className="text-xs font-semibold text-[var(--mute)] hover:text-[var(--ink)] cursor-pointer inline-flex items-center gap-1.5"
         >
-          <ArrowRight className="w-3.5 h-3.5 ltr:rotate-180" weight="bold" />
+          <ArrowRight className="w-3.5 h-3.5 ltr:rotate-180" weight="regular" />
           <span>{t.auth.inviteBackToLogin}</span>
         </button>
       }

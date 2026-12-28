@@ -101,7 +101,7 @@ export const FinancialPaceHero: React.FC<FinancialPaceHeroProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--line)]">
         <div className="flex items-center gap-2">
-          <Coins className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" aria-hidden="true" />
+          <Coins className="w-4 h-4 text-[var(--brand-text)]" weight="regular" aria-hidden="true" />
           <h3 className="text-sm font-bold text-[var(--ink)]">
             {isFr ? 'Synthèse de la cadence financière des travaux' : 'حوصلة عامة للوتيرة المالية للأشغال'}
           </h3>
@@ -557,7 +557,7 @@ export const OwnerDepositsCurveCard: React.FC<OwnerDepositsCurveCardProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--line)]">
         <div className="flex items-center gap-2">
-          <TrendUp className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" aria-hidden="true" />
+          <TrendUp className="w-4 h-4 text-[var(--brand-text)]" weight="regular" aria-hidden="true" />
           <h3 className="text-sm font-bold text-[var(--ink)]">
             {isFr ? 'Avances versées par le maître d’ouvrage (cumul)' : 'الدفعات المسلّمة من طرف المالك (تراكمياً)'}
           </h3>
@@ -759,7 +759,7 @@ export const ChapterDistributionChartCard: React.FC<ChapterDistributionChartCard
     >
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--line)]">
         <div className="flex items-center gap-2">
-          <ChartBar className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" aria-hidden="true" />
+          <ChartBar className="w-4 h-4 text-[var(--brand-text)]" weight="regular" aria-hidden="true" />
           <h3 className="text-sm font-bold text-[var(--ink)]">
             {isFr
               ? 'Répartition des coûts par lots de travaux'

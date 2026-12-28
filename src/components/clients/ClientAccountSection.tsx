@@ -138,7 +138,7 @@ export const ClientAccountSection: React.FC<ClientAccountSectionProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" aria-hidden="true" />
+            <ShieldCheck className="w-4 h-4 text-[var(--brand-text)]" weight="regular" aria-hidden="true" />
             <h2 className="text-sm font-bold text-[var(--ink)]">{t.clients.accountTitle}</h2>
             {status === 'active' && (
               <Tag variant="ok" withCheck>
@@ -159,7 +159,7 @@ export const ClientAccountSection: React.FC<ClientAccountSectionProps> = ({
             <Button
               size="sm"
               variant="primary"
-              icon={<EnvelopeSimple className="w-4 h-4" weight="bold" />}
+              icon={<EnvelopeSimple className="w-4 h-4" weight="regular" />}
               onClick={handleCreateInvite}
             >
               {status === 'invited' ? t.clients.accountReinviteBtn : t.clients.accountInviteBtn}
@@ -171,7 +171,7 @@ export const ClientAccountSection: React.FC<ClientAccountSectionProps> = ({
               <Button
                 size="sm"
                 variant="secondary"
-                icon={<Key className="w-4 h-4" weight="bold" />}
+                icon={<Key className="w-4 h-4" weight="regular" />}
                 onClick={handleResetPassword}
               >
                 {t.clients.accountResetPassBtn}
@@ -181,9 +181,9 @@ export const ClientAccountSection: React.FC<ClientAccountSectionProps> = ({
                 variant={user?.isDisabled ? 'secondary' : 'danger'}
                 icon={
                   user?.isDisabled ? (
-                    <UserCheck className="w-4 h-4" weight="bold" />
+                    <UserCheck className="w-4 h-4" weight="regular" />
                   ) : (
-                    <UserMinus className="w-4 h-4" weight="bold" />
+                    <UserMinus className="w-4 h-4" weight="regular" />
                   )
                 }
                 onClick={handleToggleStatus}
@@ -216,7 +216,7 @@ export const ClientAccountSection: React.FC<ClientAccountSectionProps> = ({
       {status === 'invited' && invitation && (
         <div className="p-3 bg-[var(--warn-bg)] border border-[var(--warn-line)] rounded-lg text-xs text-[var(--warn)] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <WarningCircle className="w-4 h-4 shrink-0" weight="bold" aria-hidden="true" />
+            <WarningCircle className="w-4 h-4 shrink-0" weight="regular" aria-hidden="true" />
             <span>
               {t.clients.expiresLabel} <DateText value={invitation.expiresAt} />
             </span>
@@ -272,7 +272,7 @@ export const ClientAccountSection: React.FC<ClientAccountSectionProps> = ({
               <Button
                 size="sm"
                 variant="primary"
-                icon={<Copy className="w-4 h-4" weight="bold" />}
+                icon={<Copy className="w-4 h-4" weight="regular" />}
                 onClick={() => copyToClipboard(modalData.link, modalData.copyMsg)}
               >
                 {t.clients.copyLinkBtn}
@@ -283,7 +283,7 @@ export const ClientAccountSection: React.FC<ClientAccountSectionProps> = ({
                 rel="noopener noreferrer"
                 className="min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-subtle)] inline-flex items-center gap-1.5 transition-colors"
               >
-                <ShareNetwork className="w-4 h-4" weight="bold" aria-hidden="true" />
+                <ShareNetwork className="w-4 h-4" weight="regular" aria-hidden="true" />
                 <span>{t.clients.accountShareWhatsApp}</span>
               </a>
             </div>

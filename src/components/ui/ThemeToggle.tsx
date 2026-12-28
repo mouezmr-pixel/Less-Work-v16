@@ -27,9 +27,9 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
       className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface)] hover:border-[var(--brand-text)]/40 transition-all duration-200 ease-[var(--ease-out-expo)] cursor-pointer whitespace-nowrap ${className}`}
     >
       {isDark ? (
-        <Sun className="w-3.5 h-3.5 text-[var(--warn)] shrink-0" weight="duotone" aria-hidden="true" />
+        <Sun className="w-3.5 h-3.5 text-[var(--warn)] shrink-0" weight="regular" aria-hidden="true" />
       ) : (
-        <Moon className="w-3.5 h-3.5 text-[var(--brand-text)] shrink-0" weight="duotone" aria-hidden="true" />
+        <Moon className="w-3.5 h-3.5 text-[var(--brand-text)] shrink-0" weight="regular" aria-hidden="true" />
       )}
       {!compact && <span>{shortLabel}</span>}
     </button>

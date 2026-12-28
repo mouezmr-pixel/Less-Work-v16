@@ -84,7 +84,7 @@ export const PmTeamTab: React.FC<PmTeamTabProps> = ({
   if (team.length === 0) {
     return (
       <EmptyState
-        icon={<UsersThree className="w-7 h-7" weight="duotone" />}
+        icon={<UsersThree className="w-7 h-7" weight="regular" />}
         title={isFr ? 'Aucun collaborateur actif' : 'لا يوجد أعضاء فريق نشطون'}
         description={
           isFr

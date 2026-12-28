@@ -169,7 +169,7 @@ export const WorkshopExpenseForm: React.FC<WorkshopExpenseFormProps> = ({
                 }`}
               >
                 <span>{cat.label}</span>
-                {isSelected && <Check className="w-3.5 h-3.5 shrink-0" weight="bold" aria-hidden="true" />}
+                {isSelected && <Check className="w-3.5 h-3.5 shrink-0" weight="regular" aria-hidden="true" />}
               </button>
             );
           })}
@@ -203,7 +203,7 @@ export const WorkshopExpenseForm: React.FC<WorkshopExpenseFormProps> = ({
           className="p-3 bg-[var(--warn-bg)] border border-[var(--warn-line)] rounded-lg flex items-start gap-2 text-xs text-[var(--ink)]"
           role="alert"
         >
-          <Warning className="w-4 h-4 text-[var(--warn)] shrink-0 mt-0.5" weight="bold" aria-hidden="true" />
+          <Warning className="w-4 h-4 text-[var(--warn)] shrink-0 mt-0.5" weight="regular" aria-hidden="true" />
           <div>
             <span className="font-bold text-[var(--warn)] block">
               {lang === 'fr' ? 'Doublon potentiel détecté' : 'تنبيه: وصل أو مبلغ مكرر محتمل'}
@@ -255,7 +255,7 @@ export const WorkshopExpenseForm: React.FC<WorkshopExpenseFormProps> = ({
             onClick={() => fileInputRef.current?.click()}
             className="w-full py-3.5 px-3 bg-[var(--surface)] hover:bg-[var(--surface-subtle)] border-2 border-dashed border-[var(--line)] rounded-lg flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
-            <Camera className="w-5 h-5 text-[var(--brand-text)]" weight="duotone" aria-hidden="true" />
+            <Camera className="w-5 h-5 text-[var(--brand-text)]" weight="regular" aria-hidden="true" />
             <span className="text-xs font-bold text-[var(--ink)]">{t.fund.receiptUploadHint}</span>
             <span className="text-xs text-[var(--mute)]">{t.fund.receiptUploadTypes}</span>
           </button>

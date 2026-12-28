@@ -98,7 +98,7 @@ export const FirstManagerSetup: React.FC<FirstManagerSetupProps> = ({ onManagerC
       >
         <div className="bg-[var(--surface)] rounded-xl p-6 sm:p-7 border border-[var(--line)] shadow-tinted text-center space-y-5">
           <div className="w-14 h-14 rounded-xl bg-[var(--ok-bg)] border border-[var(--ok-line)] text-[var(--ok)] flex items-center justify-center mx-auto">
-            <CheckCircle className="w-8 h-8" weight="duotone" />
+            <CheckCircle className="w-8 h-8" weight="regular" />
           </div>
 
           <div className="p-4 bg-[var(--warn-bg)] border border-[var(--warn-line)] rounded-xl text-start space-y-1.5">
@@ -234,7 +234,7 @@ export const FirstManagerSetup: React.FC<FirstManagerSetupProps> = ({ onManagerC
 
           <div className="p-3 bg-[var(--surface-subtle)] rounded-lg border border-[var(--line)] text-xs text-[var(--mute)] space-y-1">
             <span className="font-bold text-[var(--ink)] flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" />
+              <ShieldCheck className="w-4 h-4 text-[var(--brand-text)]" weight="regular" />
               <span>{t.auth.setupPermsTitle}</span>
             </span>
             <p className="leading-relaxed">

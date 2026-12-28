@@ -88,7 +88,7 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({ token }) =
           onClick={() => navigate('/login')}
           className="text-xs font-semibold text-[var(--mute)] hover:text-[var(--ink)] cursor-pointer inline-flex items-center gap-1.5"
         >
-          <ArrowRight className="w-3.5 h-3.5 ltr:rotate-180" weight="bold" />
+          <ArrowRight className="w-3.5 h-3.5 ltr:rotate-180" weight="regular" />
           <span>{t.auth.inviteBackToLogin}</span>
         </button>
       }
@@ -109,7 +109,7 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({ token }) =
       ) : isSuccess ? (
         <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl shadow-tinted p-6 sm:p-8 text-center space-y-4">
           <div className="w-12 h-12 rounded-xl bg-[var(--ok-bg)] border border-[var(--ok-line)] text-[var(--ok)] flex items-center justify-center mx-auto">
-            <CheckCircle className="w-6 h-6" weight="duotone" />
+            <CheckCircle className="w-6 h-6" weight="regular" />
           </div>
           <h2 className="text-base font-bold text-[var(--ink)]">{t.auth.resetSuccessTitle}</h2>
           <p className="text-sm text-[var(--mute)] leading-relaxed">

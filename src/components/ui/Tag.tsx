@@ -32,7 +32,7 @@ export const Tag: React.FC<TagProps> = ({
       {...props}
     >
       {withCheck ? (
-        <Check className="w-3.5 h-3.5 shrink-0" weight="bold" aria-hidden="true" />
+        <Check className="w-3.5 h-3.5 shrink-0" weight="regular" aria-hidden="true" />
       ) : (
         icon && <span className="shrink-0">{icon}</span>
       )}

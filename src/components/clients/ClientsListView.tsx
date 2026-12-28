@@ -151,7 +151,7 @@ export const ClientsListView: React.FC<ClientsListViewProps> = ({
               variant="primary"
               size="md"
               onClick={openNewModal}
-              icon={<UserPlus className="w-4 h-4" weight="bold" />}
+              icon={<UserPlus className="w-4 h-4" weight="regular" />}
             >
               {t.clients.newClient}
             </Button>
@@ -172,7 +172,7 @@ export const ClientsListView: React.FC<ClientsListViewProps> = ({
           />
           <MagnifyingGlass
             className="w-4 h-4 text-[var(--mute)] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            weight="bold"
+            weight="regular"
             aria-hidden="true"
           />
         </div>
@@ -219,14 +219,14 @@ export const ClientsListView: React.FC<ClientsListViewProps> = ({
             </div>
             <div className="flex items-center gap-4 pt-2 border-t border-[var(--line)] text-xs text-[var(--mute)]">
               <span className="inline-flex items-center gap-1.5">
-                <Buildings className="w-3.5 h-3.5" weight="duotone" aria-hidden="true" />
+                <Buildings className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                 <strong className="text-[var(--ink)] font-mono tabular-nums">
                   <Num value={client.propertiesCount || 0} />
                 </strong>
                 <span>{t.clients.unitProperty}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <FolderOpen className="w-3.5 h-3.5" weight="duotone" aria-hidden="true" />
+                <FolderOpen className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                 <strong className="text-[var(--ink)] font-mono tabular-nums">
                   <Num value={client.filesCount || 0} />
                 </strong>
@@ -238,7 +238,7 @@ export const ClientsListView: React.FC<ClientsListViewProps> = ({
 
         {filteredClients.length === 0 && (
           <EmptyState
-            icon={<UserPlus className="w-7 h-7" weight="duotone" />}
+            icon={<UserPlus className="w-7 h-7" weight="regular" />}
             title={searchTerm ? t.clients.emptySearchTitle : t.clients.emptyListTitle}
             description={searchTerm ? t.clients.emptySearchDesc : t.clients.emptyListDesc}
           />
@@ -303,13 +303,13 @@ export const ClientsListView: React.FC<ClientsListViewProps> = ({
                 </TableCell>
                 <TableCell align="center" numeric className="font-semibold text-[var(--ink)]">
                   <span className="inline-flex items-center gap-1.5">
-                    <Buildings className="w-4 h-4 text-[var(--mute)]" weight="duotone" aria-hidden="true" />
+                    <Buildings className="w-4 h-4 text-[var(--mute)]" weight="regular" aria-hidden="true" />
                     <Num value={client.propertiesCount || 0} />
                   </span>
                 </TableCell>
                 <TableCell align="center" numeric className="font-semibold text-[var(--ink)]">
                   <span className="inline-flex items-center gap-1.5">
-                    <FolderOpen className="w-4 h-4 text-[var(--mute)]" weight="duotone" aria-hidden="true" />
+                    <FolderOpen className="w-4 h-4 text-[var(--mute)]" weight="regular" aria-hidden="true" />
                     <Num value={client.filesCount || 0} />
                   </span>
                 </TableCell>
@@ -320,7 +320,7 @@ export const ClientsListView: React.FC<ClientsListViewProps> = ({
               <TableRow>
                 <TableCell colSpan={4} className="p-4">
                   <EmptyState
-                    icon={<UserPlus className="w-6 h-6" weight="duotone" />}
+                    icon={<UserPlus className="w-6 h-6" weight="regular" />}
                     title={searchTerm ? t.clients.emptySearchTitle : t.clients.emptyListTitle}
                     description={searchTerm ? t.clients.emptySearchDesc : t.clients.emptyListDesc}
                     className="border-0 py-8"
@@ -362,7 +362,7 @@ export const ClientsListView: React.FC<ClientsListViewProps> = ({
               className="p-3 bg-[var(--warn-bg)] border border-[var(--warn-line)] rounded-lg flex items-start gap-2 text-[var(--warn)] text-xs"
               role="alert"
             >
-              <Warning className="w-4 h-4 shrink-0 mt-0.5" weight="bold" aria-hidden="true" />
+              <Warning className="w-4 h-4 shrink-0 mt-0.5" weight="regular" aria-hidden="true" />
               <div>
                 <span className="font-bold block">{t.clients.duplicateWarningTitle}</span>
                 <span>{duplicateWarning}</span>

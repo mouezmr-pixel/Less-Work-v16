@@ -165,7 +165,7 @@ export const FilesListView: React.FC<FilesListViewProps> = ({
             <Button
               variant="primary"
               onClick={onOpenNewFile}
-              icon={<Plus className="w-4 h-4 shrink-0" weight="bold" />}
+              icon={<Plus className="w-4 h-4 shrink-0" weight="regular" />}
             >
               {t.files.newFile}
             </Button>
@@ -194,7 +194,7 @@ export const FilesListView: React.FC<FilesListViewProps> = ({
       <div
         role="tablist"
         aria-label={t.files.tabsAria}
-        className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] pb-3"
+        className="ap-scrollrow flex flex-wrap items-center gap-2 border-b border-[var(--line)] pb-3"
       >
         <button
           type="button"
@@ -210,7 +210,7 @@ export const FilesListView: React.FC<FilesListViewProps> = ({
               : 'bg-[var(--surface)] text-[var(--mute)] border-[var(--line)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
           }`}
         >
-          <FolderOpen className="w-4 h-4 shrink-0" weight="duotone" aria-hidden="true" />
+          <FolderOpen className="w-4 h-4 shrink-0" weight="regular" aria-hidden="true" />
           <span>{t.files.tabActive}</span>
           <Tag variant={lifecycleTab === 'active' ? 'info' : 'neutral'}>
             <Num value={activeCount} />
@@ -231,7 +231,7 @@ export const FilesListView: React.FC<FilesListViewProps> = ({
               : 'bg-[var(--surface)] text-[var(--mute)] border-[var(--line)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
           }`}
         >
-          <Archive className="w-4 h-4 shrink-0" weight="duotone" aria-hidden="true" />
+          <Archive className="w-4 h-4 shrink-0" weight="regular" aria-hidden="true" />
           <span>{t.files.tabArchived}</span>
           <Tag variant={lifecycleTab === 'archived' ? 'info' : 'neutral'}>
             <Num value={archivedCount} />
@@ -252,7 +252,7 @@ export const FilesListView: React.FC<FilesListViewProps> = ({
               : 'bg-[var(--surface)] text-[var(--mute)] border-[var(--line)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]'
           }`}
         >
-          <Prohibit className="w-4 h-4 shrink-0" weight="duotone" aria-hidden="true" />
+          <Prohibit className="w-4 h-4 shrink-0" weight="regular" aria-hidden="true" />
           <span>{t.files.tabCancelled}</span>
           <Tag variant={lifecycleTab === 'cancelled' ? 'bad' : 'neutral'}>
             <Num value={cancelledCount} />
@@ -368,7 +368,7 @@ export const FilesListView: React.FC<FilesListViewProps> = ({
                         <Badge variant={badgeVariant}>{statusLabel}</Badge>
                       )}
                     </div>
-                    <CaretLeft className="w-4 h-4 text-[var(--mute)] shrink-0 mt-1 ltr:rotate-180" weight="bold" />
+                    <CaretLeft className="w-4 h-4 text-[var(--mute)] shrink-0 mt-1 ltr:rotate-180" weight="regular" />
                   </div>
 
                   <div>
@@ -472,11 +472,11 @@ export const FilesListView: React.FC<FilesListViewProps> = ({
         <EmptyState
           icon={
             lifecycleTab === 'archived' ? (
-              <Archive className="w-7 h-7 text-[var(--mute)]" weight="duotone" />
+              <Archive className="w-7 h-7 text-[var(--mute)]" weight="regular" />
             ) : lifecycleTab === 'cancelled' ? (
-              <Prohibit className="w-7 h-7 text-[var(--mute)]" weight="duotone" />
+              <Prohibit className="w-7 h-7 text-[var(--mute)]" weight="regular" />
             ) : (
-              <FolderOpen className="w-7 h-7 text-[var(--mute)]" weight="duotone" />
+              <FolderOpen className="w-7 h-7 text-[var(--mute)]" weight="regular" />
             )
           }
           title={

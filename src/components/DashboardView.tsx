@@ -220,7 +220,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <Button
               variant="primary"
               onClick={onOpenNewFile}
-              icon={<Plus className="w-4 h-4" weight="bold" />}
+              icon={<Plus className="w-4 h-4" weight="regular" />}
             >
               {t.dashboard.newFile}
             </Button>
@@ -256,7 +256,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <Panel>
             <PanelHeader>
               <div className="flex items-center gap-2">
-                <CalendarCheck className="w-4 h-4 text-[var(--brand-text)] shrink-0" weight="duotone" aria-hidden="true" />
+                <CalendarCheck className="w-4 h-4 text-[var(--brand-text)] shrink-0" weight="regular" aria-hidden="true" />
                 <PanelTitle>{t.dashboard.dueAlertsTitle}</PanelTitle>
               </div>
               <Tag variant="warn">
@@ -431,7 +431,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <p className="text-xs text-[var(--mute)]">{file.clientName}</p>
                         )}
                       </div>
-                      <CaretLeft className="w-4 h-4 text-[var(--mute)] shrink-0 mt-1 ltr:rotate-180" weight="bold" />
+                      <CaretLeft className="w-4 h-4 text-[var(--mute)] shrink-0 mt-1 ltr:rotate-180" weight="regular" />
                     </div>
 
                     <div className="text-xs text-[var(--ink)] bg-[var(--surface-subtle)] px-3 py-2 rounded-lg border border-[var(--line)]">
@@ -517,7 +517,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               e.stopPropagation();
                               onOpenFileDetail(file.id);
                             }}
-                            icon={<CaretLeft className="w-3.5 h-3.5 ltr:rotate-180" weight="bold" />}
+                            icon={<CaretLeft className="w-3.5 h-3.5 ltr:rotate-180" weight="regular" />}
                           >
                             {t.common.view}
                           </Button>
@@ -531,7 +531,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ) : (
             <div className="p-6 sm:p-8">
               <EmptyState
-                icon={<CheckCircle className="w-6 h-6 text-[var(--ok)]" weight="duotone" />}
+                icon={<CheckCircle className="w-6 h-6 text-[var(--ok)]" weight="regular" />}
                 title={t.dashboard.emptyTitle}
                 description={
                   searchQuery

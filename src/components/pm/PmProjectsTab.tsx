@@ -158,7 +158,7 @@ export const PmProjectsTab: React.FC<PmProjectsTabProps> = ({
 
       {filteredProjects.length === 0 ? (
         <EmptyState
-          icon={<FolderOpen className="w-7 h-7" weight="duotone" />}
+          icon={<FolderOpen className="w-7 h-7" weight="regular" />}
           title={t.pm.noProjectsTitle}
           description={t.pm.noProjectsDesc}
         />

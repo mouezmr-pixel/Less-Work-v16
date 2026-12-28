@@ -36,7 +36,7 @@ export const WorkshopEstimateSummaryPanel: React.FC<WorkshopEstimateSummaryPanel
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--line)]">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-[var(--brand)] text-white flex items-center justify-center shrink-0">
-            <Calculator className="w-4 h-4" weight="bold" aria-hidden="true" />
+            <Calculator className="w-4 h-4" weight="regular" aria-hidden="true" />
           </div>
           <div>
             <h3 className="text-xs sm:text-sm font-bold text-[var(--ink)]">{resolvedTitle}</h3>
@@ -52,11 +52,11 @@ export const WorkshopEstimateSummaryPanel: React.FC<WorkshopEstimateSummaryPanel
           {showActuals && (
             <div>
               {hasOverrun ? (
-                <Tag variant="bad" icon={<Warning className="w-3.5 h-3.5" weight="bold" />}>
+                <Tag variant="bad" icon={<Warning className="w-3.5 h-3.5" weight="regular" />}>
                   {t.fileDetail.estimateOverrunTag}
                 </Tag>
               ) : (
-                <Tag variant="ok" icon={<CheckCircle className="w-3.5 h-3.5" weight="bold" />}>
+                <Tag variant="ok" icon={<CheckCircle className="w-3.5 h-3.5" weight="regular" />}>
                   {t.fund.statusHealthy}
                 </Tag>
               )}
@@ -68,7 +68,7 @@ export const WorkshopEstimateSummaryPanel: React.FC<WorkshopEstimateSummaryPanel
               size="sm"
               variant="secondary"
               onClick={onEditClick}
-              icon={<PencilSimple className="w-3.5 h-3.5" weight="bold" />}
+              icon={<PencilSimple className="w-3.5 h-3.5" weight="regular" />}
             >
               {t.fileDetail.editEstimateBtn}
             </Button>
@@ -113,9 +113,9 @@ export const WorkshopEstimateSummaryPanel: React.FC<WorkshopEstimateSummaryPanel
                         }`}
                       >
                         {budget.isOverrun ? (
-                          <TrendUp className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />
+                          <TrendUp className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                         ) : (
-                          <TrendDown className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />
+                          <TrendDown className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                         )}
                         <span>
                           <Money amount={budget.diff} showSign />
@@ -160,9 +160,9 @@ export const WorkshopEstimateSummaryPanel: React.FC<WorkshopEstimateSummaryPanel
                         }`}
                       >
                         {fee.isOverrun ? (
-                          <TrendUp className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />
+                          <TrendUp className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                         ) : (
-                          <TrendDown className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />
+                          <TrendDown className="w-3.5 h-3.5" weight="regular" aria-hidden="true" />
                         )}
                         <span>
                           <Money amount={fee.diff} showSign />
@@ -196,9 +196,9 @@ export const WorkshopEstimateSummaryPanel: React.FC<WorkshopEstimateSummaryPanel
                         }`}
                       >
                         {total.isOverrun ? (
-                          <TrendUp className="w-4 h-4" weight="bold" aria-hidden="true" />
+                          <TrendUp className="w-4 h-4" weight="regular" aria-hidden="true" />
                         ) : (
-                          <TrendDown className="w-4 h-4" weight="bold" aria-hidden="true" />
+                          <TrendDown className="w-4 h-4" weight="regular" aria-hidden="true" />
                         )}
                         <span>
                           <Money amount={total.diff} showSign />
@@ -216,7 +216,7 @@ export const WorkshopEstimateSummaryPanel: React.FC<WorkshopEstimateSummaryPanel
 
       {feeNoteText && (
         <div className="p-2.5 rounded-lg bg-[var(--surface-subtle)] text-xs text-[var(--mute)] border border-[var(--line)] flex items-start gap-2">
-          <Info className="w-4 h-4 text-[var(--brand-text)] shrink-0 mt-0.5" weight="duotone" aria-hidden="true" />
+          <Info className="w-4 h-4 text-[var(--brand-text)] shrink-0 mt-0.5" weight="regular" aria-hidden="true" />
           <span>{feeNoteText}</span>
         </div>
       )}

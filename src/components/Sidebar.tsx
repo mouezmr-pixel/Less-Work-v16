@@ -221,7 +221,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             className="w-full min-h-[44px] px-3 py-2 flex items-center justify-center gap-2 rounded-lg text-sm font-semibold text-[var(--bad)] bg-[var(--bad-bg)] border border-[var(--bad-line)] transition-colors cursor-pointer"
           >
-            <SignOut className="w-4 h-4 shrink-0 ltr:rotate-180" weight="bold" />
+            <SignOut className="w-4 h-4 shrink-0 ltr:rotate-180" weight="regular" />
             <span>{t.nav.logout}</span>
           </button>
         </div>
@@ -246,7 +246,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }`}
               >
                 {active ? item.activeIcon : item.icon}
-                <span className="max-w-full text-center leading-tight line-clamp-2">{item.label}</span>
+                <span className="max-w-full text-center leading-tight line-clamp-2">{item.id.startsWith('projects') && item.label.includes('المشاريع') ? 'المشاريع' : item.label}</span>
               </Link>
             );
           })}
@@ -262,7 +262,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 : 'text-[var(--mute)]'
             }`}
           >
-            {mobileMenuOpen ? <X className="w-4 h-4 shrink-0" weight="bold" /> : <List className="w-4 h-4 shrink-0" weight="bold" />}
+            {mobileMenuOpen ? <X className="w-4 h-4 shrink-0" weight="regular" /> : <List className="w-4 h-4 shrink-0" weight="regular" />}
             <span>{t.nav.more}</span>
           </button>
         </div>

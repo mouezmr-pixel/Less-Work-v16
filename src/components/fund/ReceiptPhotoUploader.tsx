@@ -109,7 +109,7 @@ export const ReceiptPhotoUploader: React.FC<ReceiptPhotoUploaderProps> = ({
           disabled={disabled}
           className="w-full py-3.5 px-4 border-2 border-dashed border-[var(--line)] rounded-xl hover:bg-[var(--surface-subtle)] flex items-center justify-center gap-2 text-xs font-semibold text-[var(--mute)] hover:text-[var(--ink)] cursor-pointer transition-colors"
         >
-          <Camera className="w-4 h-4 text-[var(--brand-text)]" weight="duotone" aria-hidden="true" />
+          <Camera className="w-4 h-4 text-[var(--brand-text)]" weight="regular" aria-hidden="true" />
           <span>{t.fund.receiptUploadHint}</span>
         </button>
       )}
