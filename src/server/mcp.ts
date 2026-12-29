@@ -78,7 +78,7 @@ export function registerMcp(app: Express, port: number) {
   // where reverse-proxy/access logs and browser history may capture it.
   app.all('/mcp', express.json({ limit: '100kb' }), async (req, res) => {
     const authorization = req.get('authorization') || '';
-    const match = authorization.match(/^Bearer\\s+(.+)$/i);
+    const match = authorization.match(/^Bearer\s+(.+)$/i);
     const suppliedToken = match?.[1] || '';
     if (!crypto.timingSafeEqual(hash(suppliedToken), hash(MCP_TOKEN))) return void res.sendStatus(404);
     if (req.method !== 'POST') return void res.sendStatus(405);
