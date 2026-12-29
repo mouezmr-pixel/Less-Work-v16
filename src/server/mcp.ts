@@ -74,8 +74,13 @@ export function registerMcp(app: Express, port: number) {
 
   const hash = (v: string) => crypto.createHash('sha256').update(v).digest();
 
-  app.all('/mcp/:key', express.json({ limit: '100kb' }), async (req, res) => {
-    if (!crypto.timingSafeEqual(hash(String(req.params.key)), hash(MCP_TOKEN))) return void res.sendStatus(404);
+  // The shared secret is accepted only in Authorization; never place it in a URL,
+  // where reverse-proxy/access logs and browser history may capture it.
+  app.all('/mcp', express.json({ limit: '100kb' }), async (req, res) => {
+    const authorization = req.get('authorization') || '';
+    const match = authorization.match(/^Bearer\\s+(.+)$/i);
+    const suppliedToken = match?.[1] || '';
+    if (!crypto.timingSafeEqual(hash(suppliedToken), hash(MCP_TOKEN))) return void res.sendStatus(404);
     if (req.method !== 'POST') return void res.sendStatus(405);
     const { id: rpcId, method, params = {} } = req.body || {};
     if (rpcId === undefined) return void res.sendStatus(202); // notification
