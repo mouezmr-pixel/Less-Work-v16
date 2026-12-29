@@ -24,6 +24,7 @@ import { ClientUsersListSection } from './settings/ClientUsersListSection.tsx';
 import { AuthOptionsTab } from './settings/AuthOptionsTab.tsx';
 import { PricingSection } from './settings/PricingSection.tsx';
 import { WorkshopChaptersSection } from './settings/WorkshopChaptersSection.tsx';
+import { McpTab } from './settings/McpTab.tsx';
 import { AuditLogTab } from './settings/AuditLogTab.tsx';
 import { MyAccountTab } from './settings/MyAccountTab.tsx';
 import { StorageAndBackupsTab } from './settings/StorageAndBackupsTab.tsx';
@@ -88,6 +89,7 @@ export const SettingsAndUsersView: React.FC<SettingsAndUsersViewProps> = ({
     'auth_options',
     'storage',
     'audit',
+    'mcp',
     'my_account',
   ];
 
@@ -193,6 +195,11 @@ export const SettingsAndUsersView: React.FC<SettingsAndUsersViewProps> = ({
             {
               id: 'storage',
               label: t.settings.tabStorage,
+              icon: <Database className="w-4 h-4 shrink-0" />,
+            },
+            {
+              id: 'mcp',
+              label: isFr ? 'Connexion IA (MCP)' : 'ربط الذكاء الاصطناعي',
               icon: <Database className="w-4 h-4 shrink-0" />,
             },
             {
@@ -395,6 +402,8 @@ export const SettingsAndUsersView: React.FC<SettingsAndUsersViewProps> = ({
               onClearDemo={onClearDemo}
             />
           )}
+
+          {selectedTab === 'mcp' && isManager && <McpTab />}
 
           {selectedTab === 'audit' && (
             <AuditLogTab

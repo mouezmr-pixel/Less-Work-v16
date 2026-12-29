@@ -43,7 +43,7 @@ import type {
 import { TransactionRecord, BalanceSummary } from '../utils/money.ts';
 
 const USER_STORAGE_KEY = 'arch_office_active_user';
-const TOKEN_STORAGE_KEY = 'arch_office_session_token';
+export const TOKEN_STORAGE_KEY = 'arch_office_session_token';
 
 export function getStoredUser(): User | null {
   try {

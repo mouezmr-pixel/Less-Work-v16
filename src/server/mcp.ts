@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import express, { type Express } from 'express';
+import { authMiddleware, requireRoles } from './routes/shared.ts';
 
 // MCP server (stateless streamable HTTP). Every tool calls the app's own REST API as MCP_USERNAME,
 // so roles, validation and audit logging apply exactly as in the web UI.
@@ -29,7 +30,7 @@ const norm = (t = '') => t.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/
 
 export function registerMcp(app: Express, port: number) {
   const { MCP_TOKEN = '', MCP_USERNAME = '', MCP_PASSWORD = '', MCP_ALLOW = '' } = process.env;
-  if (MCP_TOKEN.length < 32 || !MCP_USERNAME || !MCP_PASSWORD) return; // off unless fully configured
+  const missing = [MCP_TOKEN.length < 32 && 'MCP_TOKEN', !MCP_USERNAME && 'MCP_USERNAME', !MCP_PASSWORD && 'MCP_PASSWORD'].filter(Boolean);
   const allowed = new Set(['read', 'write', ...MCP_ALLOW.split(',').map((x) => x.trim())]);
   const enabled = tools.filter((t) => allowed.has(t.group));
   const base = `http://127.0.0.1:${port}`;
@@ -54,6 +55,22 @@ export function registerMcp(app: Express, port: number) {
     }
     throw new Error('MCP session rejected');
   }
+
+  // Settings page (manager only). Secrets are never sent to the browser.
+  app.get('/api/mcp/status', authMiddleware, requireRoles(['manager']), (_req, res) => {
+    res.json({ enabled: !missing.length, missing, username: MCP_USERNAME, tools: enabled.map(({ name, group }) => ({ name, group })) });
+  });
+  app.post('/api/mcp/test', authMiddleware, requireRoles(['manager']), async (_req, res) => {
+    if (missing.length) return void res.status(400).json({ error: `متغيرات ناقصة: ${missing.join(', ')}` });
+    try {
+      await api('GET', '/api/dashboard/overview');
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(502).json({ error: (e as Error).message });
+    }
+  });
+
+  if (missing.length) return; // the MCP endpoint stays off unless fully configured
 
   const hash = (v: string) => crypto.createHash('sha256').update(v).digest();
 
