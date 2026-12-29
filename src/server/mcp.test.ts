@@ -1,5 +1,8 @@
 import express from 'express';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerMcp } from './mcp.ts';
@@ -10,7 +13,10 @@ test('MCP authenticates with Authorization header and no longer accepts URL cred
     MCP_USERNAME: process.env.MCP_USERNAME,
     MCP_PASSWORD: process.env.MCP_PASSWORD,
     MCP_ALLOW: process.env.MCP_ALLOW,
+    DATA_FILE: process.env.DATA_FILE,
   };
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'less-work-mcp-test-'));
+  process.env.DATA_FILE = path.join(tempDir, 'app_db.json');
   const token = 'test-mcp-token-that-is-long-enough-32-chars';
   process.env.MCP_TOKEN = token;
   process.env.MCP_USERNAME = 'mcp_test';
@@ -53,5 +59,6 @@ test('MCP authenticates with Authorization header and no longer accepts URL cred
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
