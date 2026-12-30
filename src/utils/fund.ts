@@ -456,7 +456,9 @@ export function getFileSupervisionRatePercent(
 }
 
 export type FollowUpFileInput = Pick<FileItem, 'kind' | 'workshopEstimate' | 'serviceSnapshot'> &
-  Partial<Pick<FileItem, 'startDate' | 'endDate' | 'createdAt' | 'closedAt' | 'contractValue' | 'estimatedBudget'>>;
+  Partial<
+    Pick<FileItem, 'startDate' | 'endDate' | 'createdAt' | 'closedAt' | 'contractValue' | 'estimatedBudget' | 'disputeRecord'>
+  >;
 
 export interface FollowUpTerms {
   method: 'percentage' | 'monthly';
@@ -476,11 +478,18 @@ export function resolveFollowUpTerms(file?: FollowUpFileInput | null): FollowUpT
   return { method: 'percentage', rate: getFileSupervisionRatePercent(file), basis, monthlyAmount: 0 };
 }
 
-/** Last day that monthly fees accrue for: never in the future, never after closing or the end date. */
+/**
+ * Last day that monthly fees accrue for: never in the future, never after closing, the end date
+ * or an unresolved dispute freeze.
+ */
 export function followUpAccrualEndDate(file: FollowUpFileInput, asOf: string = getAlgeriaTodayIso()): string {
-  const candidates = [asOf, file.endDate || file.serviceSnapshot?.endDate, file.closedAt?.slice(0, 10)].filter(
-    (d): d is string => Boolean(d)
-  );
+  const frozenAt = file.disputeRecord && !file.disputeRecord.resolvedAt ? file.disputeRecord.disputedAt : undefined;
+  const candidates = [
+    asOf,
+    file.endDate || file.serviceSnapshot?.endDate,
+    file.closedAt?.slice(0, 10),
+    frozenAt?.slice(0, 10),
+  ].filter((d): d is string => Boolean(d));
   return candidates.sort()[0];
 }
 

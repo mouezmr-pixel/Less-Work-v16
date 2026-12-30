@@ -9,10 +9,10 @@ const isLive = (entries: FundEntry[]) => {
 };
 
 /** Rules that must hold for the fund's records, whatever sequence of operations produced them. */
-function violations(rawEntries: FundEntry[]): Map<string, string> {
+function violations(rawEntries: FundEntry[]): Map<string, { message: string; size: number }> {
   const entries = resolveFundEntries(rawEntries);
   const live = entries.filter(isLive(entries));
-  const out = new Map<string, string>();
+  const out = new Map<string, { message: string; size: number }>();
   const liveById = new Map(live.map((e) => [e.id, e]));
 
   const settled = new Map<string, number>();
@@ -20,13 +20,20 @@ function violations(rawEntries: FundEntry[]): Map<string, string> {
     if (!e.settlementOfEntryId) continue;
     settled.set(e.settlementOfEntryId, (settled.get(e.settlementOfEntryId) || 0) + e.amountMinor);
     if (!liveById.has(e.settlementOfEntryId)) {
-      out.set(`orphan:${e.id}`, 'يوجد تسديد مرتبط بهذا الدين. ألغِ التسديدات أولاً ثم ألغِ الشراء.');
+      out.set(`orphan:${e.id}`, {
+        message: 'يوجد تسديد مرتبط بهذا الدين. ألغِ التسديدات أولاً ثم ألغِ الشراء.',
+        size: e.amountMinor,
+      });
     }
   }
   for (const e of live) {
     if (!e.isCreditPurchase || !e.agreedTotalAmount) continue;
-    if (e.amountMinor + (settled.get(e.id) || 0) > e.agreedTotalAmount) {
-      out.set(`overpaid:${e.id}`, `المدفوع يتجاوز المبلغ الكلي المتفق عليه (${formatMoneyLTR(e.agreedTotalAmount)}).`);
+    const excess = e.amountMinor + (settled.get(e.id) || 0) - e.agreedTotalAmount;
+    if (excess > 0) {
+      out.set(`overpaid:${e.id}`, {
+        message: `المدفوع يتجاوز المبلغ الكلي المتفق عليه (${formatMoneyLTR(e.agreedTotalAmount)}).`,
+        size: excess,
+      });
     }
   }
 
@@ -38,18 +45,21 @@ function violations(rawEntries: FundEntry[]): Map<string, string> {
     net += signed;
     if (e.workerId) byWorker.set(e.workerId, (byWorker.get(e.workerId) || 0) + signed);
   }
-  if (net < 0) out.set('negative-expenses', 'المرتجع لا يمكن أن يتجاوز ما صُرف فعلاً.');
+  if (net < 0) out.set('negative-expenses', { message: 'المرتجع لا يمكن أن يتجاوز ما صُرف فعلاً.', size: -net });
   for (const [worker, value] of byWorker) {
-    if (value < 0) out.set(`negative-worker:${worker}`, 'المرتجع يتجاوز ما دُفع لهذا المورد أو الحرفي.');
+    if (value < 0) out.set(`negative-worker:${worker}`, { message: 'المرتجع يتجاوز ما دُفع لهذا المورد أو الحرفي.', size: -value });
   }
   return out;
 }
 
-/** Returns the first rule the proposed change would newly break (old damaged data never locks a file). */
+/**
+ * Returns the first rule the proposed change would break, or break further. Data that is already
+ * damaged never locks a file: any change that repairs it or leaves it as it was is accepted.
+ */
 export function fundChangeError(before: FundEntry[], after: FundEntry[]): string | null {
   const old = violations(before);
-  for (const [key, message] of violations(after)) {
-    if (!old.has(key)) return message;
+  for (const [key, { message, size }] of violations(after)) {
+    if (size > (old.get(key)?.size ?? 0)) return message;
   }
   return null;
 }

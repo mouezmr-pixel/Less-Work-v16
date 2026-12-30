@@ -345,3 +345,65 @@ describe('File lifecycle guards', () => {
     assert.deepEqual([stored(f.id).pricingMode, stored(f.id).fee_total], ['fixed', 250_000]);
   });
 });
+
+describe('Review follow-up', () => {
+  test('a method addendum cannot exceed 100%', async () => {
+    const w = await workshop();
+    const r = await api('POST', `/api/files/${w.id}/addenda`, {
+      type: 'method_change',
+      newServiceSnapshot: { serviceName: 'متابعة', pricingMethod: 'percentage', value: 150 },
+      reason: 'x',
+    });
+    assert.equal(r.status, 400);
+  });
+
+  test('monthly fees stop growing while a file is frozen by a dispute', async () => {
+    const w = await workshop({ pricingMethod: 'monthly', value: 50_000, monthlyAmount: 50_000 }, { startDate: '2026-01-10' });
+    assert.equal((await api('POST', `/api/files/${w.id}/dispute-close`, { reason: 'نزاع' })).status, 200);
+    stored(w.id).disputeRecord!.disputedAt = '2026-02-05T10:00:00.000Z';
+    assert.equal((await summary(w.id)).accruedOfficeFee, 50_000);
+    assert.equal((await api('POST', `/api/files/${w.id}/dispute-reopen`, {})).status, 200);
+    assert.ok((await summary(w.id)).accruedOfficeFee > 50_000);
+  });
+
+  test('records that are already broken cannot be broken further, but can be repaired', async () => {
+    const w = await workshop();
+    await deposit(w.id, 500_000);
+    await expense(w.id, 10_000);
+    db.get().fundEntries.push({
+      id: 'legacy-bad-refund', fileId: w.id, type: 'refund', amountMinor: 50_000, date: D,
+      description: 'قديم', createdBy: 'x', createdAt: new Date().toISOString(),
+    } as any);
+    const refund = await api('POST', `/api/files/${w.id}/fund/expenses`, { type: 'refund', amount: 1, date: D, description: 'x' });
+    assert.equal(refund.status, 400);
+    assert.equal((await expense(w.id, 5_000)).status, 201);
+  });
+
+  test('a pending addendum written before a newer change cannot be approved', async () => {
+    const f = await office();
+    const old = await api('POST', `/api/files/${f.id}/addenda`, { newArea: 150, reason: 'قديم' }, 'finance');
+    await api('POST', `/api/files/${f.id}/addenda`, { newArea: 400, reason: 'أحدث' });
+    const approve = await api('PATCH', `/api/files/${f.id}/addenda/${old.body.id}`, { status: 'approved' });
+    assert.equal(approve.status, 409);
+    assert.deepEqual([stored(f.id).area_m2, stored(f.id).fee_total], [400, 400_000]);
+    assert.equal((await api('PATCH', `/api/files/${f.id}/addenda/${old.body.id}`, { status: 'rejected' })).status, 200);
+  });
+
+  test('a file cannot close while the office holds money it has not earned', async () => {
+    const w = await workshop();
+    await deposit(w.id, 200_000);
+    const spent = await expense(w.id, 100_000);
+    const taken = await api('POST', `/api/files/${w.id}/fund/office-withdrawals`, { amount: 10_000, date: D, description: 'أتعاب' });
+    await reverse(spent.body.id);
+    const giveBack = (amount: number) => api('POST', `/api/files/${w.id}/fund/owner-refunds`, { amount, date: D, description: 'x' });
+    await giveBack(190_000);
+    stored(w.id).qualityChecklist.forEach((item) => (item.isCompleted = true));
+    const close = () => api('PATCH', `/api/files/${w.id}`, { status: 'closed' });
+    const blocked = await close();
+    assert.equal(blocked.status, 400);
+    assert.equal(blocked.body.code, 'FUND_BALANCES_OPEN');
+    assert.equal((await reverse(taken.body.id)).status, 201);
+    await giveBack(10_000);
+    assert.equal((await close()).status, 200);
+  });
+});

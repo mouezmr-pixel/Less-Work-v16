@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { validateFileInput } from '../validateFileInput.ts';
 import { lockedFileError, ownerRefundable } from '../fundGuards.ts';
 import { computeOfficeFee, applyOfficeFee, fixedGrossFee } from '../../utils/officeFee.ts';
@@ -62,6 +63,26 @@ const VALID_FILE_STATUSES = new Set<string>([
   'closed',
   'disputed',
 ]);
+
+/** True when the values an addendum was written against are no longer the file's values. */
+function isAddendumStale(file: FileItem, addendum: Addendum): boolean {
+  // Compared as stored: key order and undefined fields do not count as a change
+  const same = (a: unknown, b: unknown) =>
+    isDeepStrictEqual(JSON.parse(JSON.stringify(a ?? null)), JSON.parse(JSON.stringify(b ?? null)));
+  if (addendum.type === 'budget_change') {
+    return (
+      !same(addendum.previousContractValue, file.contractValue) ||
+      !same(addendum.previousEstimatedBudget, file.estimatedBudget)
+    );
+  }
+  if (addendum.type === 'method_change') {
+    return !same(addendum.previousServiceSnapshot, file.serviceSnapshot);
+  }
+  if (addendum.previousArea !== file.area_m2) return true;
+  if (file.kind === 'workshop') return false;
+  // The billed fee covers price and discount changes (a price per m² means nothing on a fixed file)
+  return addendum.previousFeeTotal !== (file.fee_total ?? 0);
+}
 
 /** Applies an approved addendum: used both when the manager creates it and when a pending one is approved. */
 function applyAddendum(file: FileItem, addendum: Addendum): void {
@@ -1043,6 +1064,10 @@ export function registerFilesRoutes(app: Express): void {
           openFundBalances.push(`ديون موردين غير مسددة: ${formatMoneyLTR(x.totalRemainingPayables || 0)}`);
         if (x.deferredOfficeFee > 0)
           openFundBalances.push(`أتعاب مكتب مستحقة لم تُسحب: ${formatMoneyLTR(x.deferredOfficeFee)}`);
+        if (x.deferredOfficeFee < 0)
+          openFundBalances.push(
+            `المكتب سحب أتعاباً زائدة يجب أن تعود للصندوق: ${formatMoneyLTR(-x.deferredOfficeFee)} (ألغِ أو صحّح حركة السحب)`
+          );
         if (x.actualCashInFund < 0) openFundBalances.push(`عجز في الصندوق: ${formatMoneyLTR(-x.actualCashInFund)}`);
       }
       const fundAcknowledged = userRole === 'manager' && req.body.acknowledgeFundBalances === true;
@@ -2038,6 +2063,9 @@ export function registerFilesRoutes(app: Express): void {
     if (!(targetArea >= 0) || !(targetPrice >= 0) || (newFixedFee !== undefined && !(newFixedFee >= 0))) {
       return res.status(400).json({ error: 'المساحة أو السعر في الملحق غير صالح' });
     }
+    if (newServiceSnapshot?.pricingMethod === 'percentage' && Number(newServiceSnapshot.value) > 100) {
+      return res.status(400).json({ error: 'النسبة المئوية يجب ألا تتجاوز 100%' });
+    }
     if (
       isMethodChange &&
       file.kind === 'workshop' &&
@@ -2140,6 +2168,11 @@ export function registerFilesRoutes(app: Express): void {
       if (status === 'approved') {
         const locked = lockedFileError(file);
         if (locked) return res.status(400).json({ error: locked });
+        if (isAddendumStale(file, addendum)) {
+          return res.status(409).json({
+            error: 'تغيّر الملف بعد إنشاء هذا الملحق. ارفضه وأنشئ ملحقاً جديداً على القيم الحالية.',
+          });
+        }
       }
 
       addendum.status = status;
