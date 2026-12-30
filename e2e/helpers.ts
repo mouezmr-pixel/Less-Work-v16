@@ -15,7 +15,7 @@ export interface E2EServer {
 export async function startServer(port: number): Promise<E2EServer> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lesswork-e2e-'));
   let output = '';
-  const child: ChildProcess = spawn('npx', ['tsx', 'server.ts', '--port', String(port)], {
+  const child: ChildProcess = spawn(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'server.ts', '--port', String(port)], {
     env: {
       ...process.env,
       NODE_ENV: 'development',
@@ -25,7 +25,7 @@ export async function startServer(port: number): Promise<E2EServer> {
       BLOB_STORE: 'local',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
+    detached: process.platform !== 'win32',
   });
   child.stdout?.on('data', (d) => (output += String(d)));
   child.stderr?.on('data', (d) => (output += String(d)));

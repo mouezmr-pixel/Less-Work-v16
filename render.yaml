@@ -27,3 +27,13 @@ services:
         generateValue: true
       - key: APP_URL
         sync: false
+      - key: MCP_TOKEN
+        sync: false
+      - key: MCP_USERNAME
+        sync: false
+      - key: MCP_PASSWORD
+        sync: false
+      - key: MCP_ALLOW
+        sync: false
+      - key: MCP_READ_ONLY
+        sync: false

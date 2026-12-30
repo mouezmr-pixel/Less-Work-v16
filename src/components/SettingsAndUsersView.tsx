@@ -403,7 +403,7 @@ export const SettingsAndUsersView: React.FC<SettingsAndUsersViewProps> = ({
             />
           )}
 
-          {selectedTab === 'mcp' && isManager && <McpTab />}
+          {selectedTab === 'mcp' && isManager && <McpTab isFr={isFr} />}
 
           {selectedTab === 'audit' && (
             <AuditLogTab
