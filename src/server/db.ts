@@ -703,6 +703,8 @@ export class DatabaseStore {
       } catch (err) {
         console.error('[DatabaseStore] Error during shutdown flush:', err);
       }
+      // Listening for the signal cancels Node's default exit, so exit once the data is saved
+      process.exit(0);
     };
 
     process.once('SIGINT', () => onSignal('SIGINT'));
