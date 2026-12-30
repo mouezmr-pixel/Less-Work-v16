@@ -133,6 +133,12 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, classNa
           {label || t.badges.closed}
         </Badge>
       );
+    case 'disputed':
+      return (
+        <Badge variant="bad" className={className}>
+          {label || t.badges.disputed}
+        </Badge>
+      );
     case 'draft':
       return (
         <Badge variant="neutral" className={className}>

@@ -39,7 +39,7 @@ interface FundExpenseModalProps {
   activeChapterCodes?: string[];
   workers: Worker[];
   onRefreshWorkers: () => void;
-  onSuccess: () => void;
+  onSuccess: () => Promise<void> | void;
 }
 
 export const FundExpenseModal: React.FC<FundExpenseModalProps> = ({
@@ -235,6 +235,7 @@ export const FundExpenseModal: React.FC<FundExpenseModalProps> = ({
           : {}),
       });
       idemKeyRef.current = newIdempotencyKey();
+      await onSuccess();
       toast.success(t.fund.toastExpenseAdded);
       setAmount('');
       setAgreedTotalAmount('');
@@ -245,7 +246,6 @@ export const FundExpenseModal: React.FC<FundExpenseModalProps> = ({
       setVoucherNo('');
       setWorkerId('');
       setReceiptPhotoUrl(null);
-      onSuccess();
       onClose();
     } catch (err: any) {
       toast.error(err.message || (isFr ? 'Échec de l’enregistrement' : 'فشل تسجيل الحركة'));
@@ -268,7 +268,11 @@ export const FundExpenseModal: React.FC<FundExpenseModalProps> = ({
           : t.fund.expenseModalTitle
       }
       description={
-        isFr
+        type === 'refund'
+          ? isFr
+            ? 'Le montant remboursé est réintégré dans le solde disponible de la caisse chantier sous le lot sélectionné'
+            : 'تُصنف الحركة ضمن فصل الأشغال المختار وتُضاف استرجاعاً إلى رصيد صندوق الورشة'
+          : isFr
           ? 'L’écriture est ventilée sous le lot sélectionné et imputée sur la trésorerie d’exécution du chantier'
           : 'تُصنف الحركة ضمن فصل الأشغال المختار وتُخصم من أموال المالك المخصصة للإنجاز'
       }
@@ -582,7 +586,7 @@ export const FundExpenseModal: React.FC<FundExpenseModalProps> = ({
             </div>
           ) : entryMode === 'lump' ? (
             <Field label={t.fund.expenseAmountLabel} htmlFor="fund-exp-amount" required>
-              <div className="relative">
+              <div className="flex items-stretch gap-2" dir={dir}>
                 <Input
                   id="fund-exp-amount"
                   type="number"
@@ -594,11 +598,11 @@ export const FundExpenseModal: React.FC<FundExpenseModalProps> = ({
                     if (formError) setFormError('');
                   }}
                   placeholder="0"
-                  className="text-lg font-bold font-mono tabular-nums"
+                  className="flex-1 text-lg font-bold font-mono tabular-nums"
                   dir="ltr"
                   disabled={isSubmitting}
                 />
-                <span className="absolute start-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[var(--mute)] pointer-events-none">
+                <span className="shrink-0 min-h-[40px] px-3 inline-flex items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] text-xs font-bold text-[var(--mute)]">
                   {t.currency.symbolDzd}
                 </span>
               </div>

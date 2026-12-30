@@ -19,7 +19,7 @@ import { computeProjectProgress } from '../../utils/progress.ts';
 import { Tag } from '../ui/Tag.tsx';
 import { StatusBadge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
-import { CodeText, DateText, Num } from '../ui/Format.tsx';
+import { CodeText, DateText, Money, Num } from '../ui/Format.tsx';
 import { ActionMenu } from '../ui/ActionMenu.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { Field, Input, Select } from '../ui/Field.tsx';
@@ -34,7 +34,7 @@ interface FileHeaderProps {
   tasks?: Task[];
   currentUser?: User | null;
   onBack: () => void;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void> | void;
   onOpenPrintQuote: (fileId: string) => void;
   onCloseFile: () => void;
   onCancelFile?: () => void;
@@ -285,14 +285,14 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
               {(file.disputeRecord?.officeClaimAmountSnapshot ?? 0) > 0 && (
                 <span>
                   {lang === 'fr' ? 'Créance bureau :' : 'ذمة المكتب:'}{' '}
-                  {file.disputeRecord?.officeClaimAmountSnapshot} {t.currency.symbolDzd}
+                  <Money amount={file.disputeRecord?.officeClaimAmountSnapshot} />
                 </span>
               )}
               {file.disputeRecord?.workshopDeferredFeeSnapshot !== undefined &&
                 file.disputeRecord.workshopDeferredFeeSnapshot > 0 && (
                   <span>
                     {lang === 'fr' ? 'Honoraires chantier dus :' : 'أتعاب الورشة المتبقية:'}{' '}
-                    {file.disputeRecord.workshopDeferredFeeSnapshot} {t.currency.symbolDzd}
+                    <Money amount={file.disputeRecord.workshopDeferredFeeSnapshot} />
                   </span>
                 )}
             </div>

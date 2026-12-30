@@ -63,7 +63,7 @@ export const TableHead: React.FC<TableHeadProps> = ({
   const alignClass = align === 'end' ? 'text-end' : align === 'center' ? 'text-center' : 'text-start';
   return (
     <th
-      className={`px-4 py-3 text-xs font-semibold text-[var(--mute)] select-none whitespace-nowrap ${alignClass} ${className}`}
+      className={`px-2.5 lg:px-4 py-2.5 lg:py-3 text-xs font-semibold text-[var(--mute)] select-none whitespace-nowrap ${alignClass} ${className}`}
       {...props}
     >
       {children}
@@ -85,7 +85,7 @@ export const TableCell: React.FC<TableCellProps> = ({
 }) => {
   const alignClass = numeric || align === 'end' ? 'text-end tabular-nums' : align === 'center' ? 'text-center' : 'text-start';
   return (
-    <td className={`px-4 py-3 text-sm text-[var(--ink)] ${alignClass} ${className}`} {...props}>
+    <td className={`px-2.5 lg:px-4 py-2.5 lg:py-3 text-sm text-[var(--ink)] ${alignClass} ${className}`} {...props}>
       {children}
     </td>
   );

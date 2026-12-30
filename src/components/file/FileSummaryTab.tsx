@@ -571,7 +571,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
               <p className="text-xs text-[var(--mute)] leading-relaxed">
                 {file.quoteStatus === 'accepted'
                   ? t.fileDetail.summaryTaxLockedHint
-                  : t.fileDetail.quoteAcceptConfirmMsg}
+                  : t.fileDetail.quoteDraftNotice}
               </p>
             </div>
 
@@ -598,10 +598,10 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
                       value={draftTaxRate}
                       onChange={(e) => setDraftTaxRate(e.target.value)}
                       aria-label={t.fileDetail.summaryTaxRateLabel}
-                      className="font-mono text-xs h-8"
+                      className="font-mono text-xs h-8 !w-24"
                       dir="ltr"
                     />
-                    <span className="text-xs text-[var(--mute)] shrink-0">%</span>
+                    <span className="text-xs font-semibold text-[var(--mute)] shrink-0">%</span>
                   </div>
                 )}
                 {(draftTaxEnabled !== Boolean(file.taxEnabled) ||

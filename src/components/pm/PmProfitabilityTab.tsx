@@ -116,7 +116,18 @@ export const PmProfitabilityTab: React.FC<PmProfitabilityTabProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="text-xs font-mono font-bold text-[var(--mute)]">
-                        #{idx + 1} · <Num value={s.projectsCount} /> {isFr ? 'dossier(s)' : 'ملفات'}
+                        #{idx + 1} · <Num value={s.projectsCount} />{' '}
+                        {isFr
+                          ? s.projectsCount === 1
+                            ? 'dossier'
+                            : 'dossiers'
+                          : s.projectsCount === 1
+                          ? 'ملف'
+                          : s.projectsCount === 2
+                          ? 'ملفان'
+                          : s.projectsCount >= 3 && s.projectsCount <= 10
+                          ? 'ملفات'
+                          : 'ملفاً'}
                       </span>
                       <h4 className="text-xs sm:text-sm font-bold text-[var(--ink)] truncate">
                         {getLocalizedServiceName({ id: s.serviceKey, name: s.serviceName }, lang)}

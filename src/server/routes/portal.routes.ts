@@ -7,7 +7,7 @@ import { Client } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { buildWorkshopStorySnapshot } from '../../utils/fund.ts';
 import { sanitizeDocumentForApi } from '../documents.ts';
-import { computePortalWorkflowStep } from '../../utils/rules.ts';
+import { computePortalWorkflowStep, isOfficeAccountEnabled } from '../../utils/rules.ts';
 import { sendDocumentBinary, recordClientTaskAction } from './shared.ts';
 
 // -------------------------------------------------------------
@@ -149,6 +149,9 @@ export function registerPortalRoutes(app: Express): void {
             )
           : undefined;
 
+      const showOfficeFinance =
+        isOfficeAccountEnabled(file) || balance.agreedFee > 0 || balance.totalPaid > 0;
+
       return {
         id: file.id,
         code: file.code,
@@ -167,20 +170,24 @@ export function registerPortalRoutes(app: Express): void {
         requiredFromClient,
         publishedDocuments,
         ...(workshopStory ? { workshopStory } : {}),
-        financialSummary: {
-          agreedFee: balance.agreedFee,
-          totalPaid: balance.totalPaid,
-          remainingBalance: balance.remainingBalance,
-          isFullySettled: balance.isFullySettled,
-          ...(exposeDueReminder
-            ? {
-                paymentDueDate: file.paymentDueDate,
-                paymentDueStatus: dueInfo.status,
-                paymentDueLabel: dueInfo.label,
-                daysUntilDue: dueInfo.daysUntil,
-              }
-            : {}),
-        },
+        ...(showOfficeFinance
+          ? {
+              financialSummary: {
+                agreedFee: balance.agreedFee,
+                totalPaid: balance.totalPaid,
+                remainingBalance: balance.remainingBalance,
+                isFullySettled: balance.isFullySettled,
+                ...(exposeDueReminder
+                  ? {
+                      paymentDueDate: file.paymentDueDate,
+                      paymentDueStatus: dueInfo.status,
+                      paymentDueLabel: dueInfo.label,
+                      daysUntilDue: dueInfo.daysUntil,
+                    }
+                  : {}),
+              },
+            }
+          : {}),
       };
     });
 

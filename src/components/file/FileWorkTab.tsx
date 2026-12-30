@@ -116,7 +116,15 @@ export const FileWorkTab: React.FC<FileWorkTabProps> = ({
     setIsSavingWeights(true);
     try {
       const r = await api.saveTaskWeights(file.id, values);
-      toast.success(isFr ? `${r.updatedCount} tâche(s) mise(s) à jour.` : `حُدّثت نسب ${r.updatedCount} مهمة.`);
+      const countAr =
+        r.updatedCount === 1
+          ? 'حُدّثت نسبة مهمة واحدة.'
+          : r.updatedCount === 2
+          ? 'حُدّثت نسبتا مهمتين.'
+          : r.updatedCount >= 3 && r.updatedCount <= 10
+          ? `حُدّثت نسب ${r.updatedCount} مهام.`
+          : `حُدّثت نسب ${r.updatedCount} مهمة.`;
+      toast.success(isFr ? `${r.updatedCount} tâche(s) mise(s) à jour.` : countAr);
       setWeightPreview(null);
       onRefresh();
     } catch (err: any) {

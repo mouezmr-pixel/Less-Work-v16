@@ -38,7 +38,7 @@ interface FileDetailPageProps {
   settings?: Settings;
   users: User[];
   onBack: () => void;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void> | void;
   onOpenPrintQuote: (fileId: string) => void;
 }
 

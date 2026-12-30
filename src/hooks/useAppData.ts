@@ -257,12 +257,15 @@ export function useAppData(toast: {
     }
   };
 
-  const refreshFileDetail = () => {
-    if (route.params.id) {
-      api.getFile(route.params.id).then(setSelectedFileData).catch(console.error);
-    }
-    loadAppData();
-  };
+  const refreshFileDetail = useCallback(async (explicitFileId?: string) => {
+    const fid = explicitFileId || route.params.id;
+    await Promise.all([
+      fid
+        ? api.getFile(fid).then(setSelectedFileData).catch(console.error)
+        : Promise.resolve(),
+      loadAppData(),
+    ]);
+  }, [route.params.id, loadAppData]);
 
   const handleResetSeed = () => {
     setConfirmState({

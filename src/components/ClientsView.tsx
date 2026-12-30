@@ -41,6 +41,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         existingReferrers={existingReferrers}
         onBack={() => onSelectClient(null)}
         onOpenFileDetail={onOpenFileDetail}
+        onRefreshClients={onRefreshClients}
       />
     );
   }

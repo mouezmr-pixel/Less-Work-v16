@@ -1,4 +1,4 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Warning } from '@phosphor-icons/react';
 import { Sidebar } from './components/Sidebar.tsx';
 import { LoginView } from './components/LoginView.tsx';
@@ -61,11 +61,34 @@ function AppContent() {
   const [isNewFileModalOpen, setIsNewFileModalOpen] = useState(false);
   const [newFileKey, setNewFileKey] = useState(0); // remount after a save = empty form
   const [modalUsed, setModalUsed] = useState(false); // stay mounted after first use to keep the draft
+  const [isDisplayMenuOpen, setIsDisplayMenuOpen] = useState(false);
+  const displayMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (isNewFileModalOpen) setModalUsed(true); }, [isNewFileModalOpen]);
 
   useEffect(() => {
     setPrintQuoteFileId(null);
+    setIsDisplayMenuOpen(false);
   }, [route.path, app.currentUser?.id]);
+
+  useEffect(() => {
+    if (!isDisplayMenuOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (displayMenuRef.current && !displayMenuRef.current.contains(e.target as Node)) {
+        setIsDisplayMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsDisplayMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [isDisplayMenuOpen]);
 
   useEffect(() => {
     const path = window.location.pathname;
@@ -370,16 +393,25 @@ function AppContent() {
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <QuickSearch files={app.filesList} />
-              <details className="relative">
-                <summary className="list-none cursor-pointer min-h-[36px] px-3 flex items-center rounded-lg border border-[var(--line)] text-xs font-semibold">
-                  {lang === 'fr' ? 'Affichage' : 'العرض'} ▾
-                </summary>
-                <div className="absolute end-0 mt-1 z-[var(--z-overlay)] flex flex-col items-start gap-2 p-3 w-max rounded-lg border border-[var(--line)] bg-[var(--surface)] shadow-tinted">
-                  <LanguageToggle />
-                  <ThemeToggle />
-                  <CurrencyToggle compact />
-                </div>
-              </details>
+              <div className="relative" ref={displayMenuRef}>
+                <button
+                  type="button"
+                  aria-expanded={isDisplayMenuOpen}
+                  aria-haspopup="true"
+                  onClick={() => setIsDisplayMenuOpen((v) => !v)}
+                  className="cursor-pointer min-h-[36px] px-3 flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-subtle)] text-xs font-semibold text-[var(--ink)] transition-colors"
+                >
+                  <span>{lang === 'fr' ? 'Affichage' : 'العرض'}</span>
+                  <span aria-hidden="true" className={`inline-block transition-transform duration-200 ${isDisplayMenuOpen ? 'rotate-180' : ''}`}>▾</span>
+                </button>
+                {isDisplayMenuOpen && (
+                  <div className="absolute end-0 mt-1 z-[var(--z-overlay)] flex flex-col items-start gap-2 p-3 w-max rounded-lg border border-[var(--line)] bg-[var(--surface)] shadow-tinted">
+                    <LanguageToggle />
+                    <ThemeToggle />
+                    <CurrencyToggle compact />
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

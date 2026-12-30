@@ -11,6 +11,7 @@ export interface Batch2Dictionary {
     quotePrintBtn: string;
     quoteAcceptConfirmTitle: string;
     quoteAcceptConfirmMsg: string;
+    quoteDraftNotice: string;
     quoteAcceptedToast: string;
     progressTitle: string;
     progressAutoBadge: string;

@@ -26,6 +26,7 @@ interface ClientDetailPageProps {
   existingReferrers?: string[];
   onBack: () => void;
   onOpenFileDetail: (fileId: string) => void;
+  onRefreshClients?: () => Promise<void> | void;
 }
 
 export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
@@ -35,6 +36,7 @@ export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
   existingReferrers = [],
   onBack,
   onOpenFileDetail,
+  onRefreshClients,
 }) => {
   const toast = useToast();
   const { t, lang, dir } = useLanguage();
@@ -146,7 +148,7 @@ export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
       });
       toast.success(t.clients.toastUpdated);
       setIsEditOpen(false);
-      await loadData();
+      await Promise.all([loadData(), Promise.resolve(onRefreshClients?.())]);
     } catch (err: any) {
       toast.error(err.message || t.clients.toastUpdateFailed);
     } finally {
@@ -257,14 +259,20 @@ export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
         portalStatus={client.portalStatus}
         currentUser={currentUser}
         onTokenUpdated={(tok) => setActiveToken(tok)}
-        onPortalStatusChanged={loadData}
+        onPortalStatusChanged={() => {
+          loadData();
+          onRefreshClients?.();
+        }}
       />
 
       <ClientPropertiesSection
         clientId={clientId}
         properties={properties}
         currentUser={currentUser}
-        onPropertiesUpdated={loadData}
+        onPropertiesUpdated={() => {
+          loadData();
+          onRefreshClients?.();
+        }}
       />
 
       {/* Files List */}

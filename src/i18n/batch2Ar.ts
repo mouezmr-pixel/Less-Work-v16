@@ -13,6 +13,7 @@ export const batch2Ar: Batch2Dictionary = {
     quotePrintBtn: 'طباعة المقايسة / عرض السعر',
     quoteAcceptConfirmTitle: 'تأكيد اعتماد عرض السعر',
     quoteAcceptConfirmMsg: 'بعد اعتماد عرض السعر، أي تعديل على المساحة أو الأتعاب أو الميزانية سيتطلب إنشاء ملحق تعديلي (Avenant). هل تريد المتابعة؟',
+    quoteDraftNotice: 'بعد اعتماد عرض السعر، أي تعديل على المساحة أو الأتعاب أو الميزانية سيتطلب إنشاء ملحق تعديلي (Avenant).',
     quoteAcceptedToast: 'تم اعتماد عرض السعر رسمياً بنجاح',
     progressTitle: 'نسبة التقدم الفعلي للمشروع',
     progressAutoBadge: 'تلقائي',

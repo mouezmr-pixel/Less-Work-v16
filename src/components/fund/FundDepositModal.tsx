@@ -17,7 +17,7 @@ interface FundDepositModalProps {
   onClose: () => void;
   fileId: string;
   serviceSnapshot?: ServiceSnapshot;
-  onSuccess: () => void;
+  onSuccess: () => Promise<void> | void;
   onSuccessAndPrint?: (entryId: string) => void;
 }
 
@@ -75,11 +75,11 @@ export const FundDepositModal: React.FC<FundDepositModalProps> = ({
         paymentMethod,
       });
       idemKeyRef.current = newIdempotencyKey();
+      await onSuccess();
       toast.success(t.fund.toastDepositAdded);
       setAmount('');
       setRemittedBy('');
       setDescription('');
-      onSuccess();
       onClose();
       if (andPrint && created?.id && onSuccessAndPrint) {
         onSuccessAndPrint(created.id);
@@ -132,7 +132,7 @@ export const FundDepositModal: React.FC<FundDepositModalProps> = ({
     >
       <form id="fund-deposit-form" onSubmit={handleSubmit} noValidate className="space-y-4 text-start" dir={dir}>
         <Field label={t.fund.depositAmountLabel} htmlFor="fund-deposit-amount" required error={amountError}>
-          <div className="relative">
+          <div className="flex items-stretch gap-2" dir={dir}>
             <Input
               id="fund-deposit-amount"
               type="number"
@@ -145,11 +145,11 @@ export const FundDepositModal: React.FC<FundDepositModalProps> = ({
                 if (amountError) setAmountError('');
               }}
               placeholder="0"
-              className="text-lg font-bold font-mono tabular-nums"
+              className="flex-1 text-lg font-bold font-mono tabular-nums"
               dir="ltr"
               disabled={isSubmitting}
             />
-            <span className="absolute start-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[var(--mute)] pointer-events-none">
+            <span className="shrink-0 min-h-[40px] px-3 inline-flex items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] text-xs font-bold text-[var(--mute)]">
               {t.currency.symbolDzd}
             </span>
           </div>

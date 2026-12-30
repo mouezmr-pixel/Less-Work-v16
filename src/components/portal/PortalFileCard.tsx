@@ -296,7 +296,11 @@ export const PortalFileCard: React.FC<PortalFileCardProps> = ({ file, token, onR
       {file.kind !== 'workshop' && publicPermit && <PortalPermitStatus permit={publicPermit} />}
 
       {/* 5. Fees Summary (3-Stat Strip) */}
-      {financialSummary && (
+      {financialSummary &&
+        (file.kind !== 'workshop' ||
+          financialSummary.agreedFee > 0 ||
+          financialSummary.totalPaid > 0 ||
+          financialSummary.remainingBalance > 0) && (
         <Panel>
           <PanelContent className="space-y-3">
             <div className="flex items-center justify-between gap-2">

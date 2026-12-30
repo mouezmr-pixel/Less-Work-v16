@@ -474,12 +474,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         onClick={() => onOpenFileDetail(file.id)}
                         className="cursor-pointer"
                       >
-                        <TableCell>
-                          <span className="px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-semibold">
+                        <TableCell className="whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] border border-[var(--line)] text-xs font-semibold whitespace-nowrap inline-block">
                             <CodeText value={file.code} />
                           </span>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="min-w-[140px]">
                           <div className="flex flex-col">
                             <span className="font-semibold text-sm text-[var(--ink)]">{file.title}</span>
                             {file.clientName && (
@@ -487,21 +487,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             )}
                           </div>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="min-w-[130px]">
                           <span className="text-xs font-medium text-[var(--ink)]">
                             {file.nextStepText}
                           </span>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap">
                           <span className={file.isLate ? 'text-[var(--bad)] font-semibold' : 'text-[var(--mute)]'}>
                             <DateText value={file.dueDate} />
                           </span>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap">
                           <StatusBadge status={file.isLate ? 'late' : file.status} />
                         </TableCell>
                         {canSeeFinance && (
-                          <TableCell numeric className="font-semibold">
+                          <TableCell numeric className="font-semibold whitespace-nowrap">
                             {file.balance?.remainingBalance !== undefined ? (
                               <Money amount={file.balance.remainingBalance} />
                             ) : (
@@ -509,7 +509,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             )}
                           </TableCell>
                         )}
-                        <TableCell align="center">
+                        <TableCell align="center" className="whitespace-nowrap">
                           <Button
                             size="sm"
                             variant="secondary"

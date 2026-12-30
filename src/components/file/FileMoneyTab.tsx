@@ -28,7 +28,7 @@ interface FileMoneyTabProps {
   balance: BalanceSummary;
   canSeeFinance: boolean;
   currentUser: User | null;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void> | void;
 }
 
 export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
@@ -670,8 +670,8 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                       setDeletingCostId(c.id);
                       try {
                         await api.deleteFileOfficeCost(file.id, c.id);
+                        await onRefresh();
                         toast.success(isFr ? 'Frais supprimé' : 'تم حذف المصروف المباشر');
-                        onRefresh();
                       } catch (err: any) {
                         toast.error(err.message || t.common.errorGeneric);
                       } finally {
@@ -738,9 +738,9 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                 amount: Number(costAmount),
                 note: costNote.trim() || undefined,
               });
+              await onRefresh();
               toast.success(isFr ? 'Frais direct enregistré' : 'تم تسجيل المصروف المباشر');
               setShowCostModal(false);
-              onRefresh();
             } catch (err: any) {
               toast.error(err.message || t.common.errorGeneric);
             } finally {
@@ -874,9 +874,9 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                 note: woNote.trim(),
                 date: woDate,
               });
+              await onRefresh();
               toast.success(isFr ? 'Reliquat régularisé avec succès' : 'تمت تسوية الرصيد المتبقي بنجاح');
               setShowWriteOffModal(false);
-              onRefresh();
             } catch (err: any) {
               toast.error(err.message || t.files.saveErrorFallback);
             } finally {

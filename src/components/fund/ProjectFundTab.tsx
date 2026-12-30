@@ -58,7 +58,7 @@ interface ProjectFundTabProps {
   tasks?: Task[];
   settings?: Settings;
   currentUser: User | null;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void> | void;
 }
 
 type FundSubTab = 'overview' | 'deposits' | 'withdrawals' | 'chapters' | 'workers';
@@ -170,6 +170,10 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
       setIsLoading(false);
     }
   }, [file.id, file.fundChapters, toast]);
+
+  useEffect(() => {
+    setShowDepositAllocation(Boolean(file.showDepositAllocation));
+  }, [file.id, file.showDepositAllocation]);
 
   useEffect(() => {
     loadData();
@@ -296,9 +300,8 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
         if (err.code !== 'CONFIRM_DEFICIT' || !window.confirm(err.message)) throw err;
         await api.reverseFundEntry(entryId, reason, true);
       }
+      await Promise.all([loadData(), Promise.resolve(onRefresh())]);
       toast.success(t.fund.toastReversed);
-      loadData();
-      onRefresh();
     } catch (err: any) {
       toast.error(err.message || (isFr ? 'Échec de l’extourne' : 'فشل تنفيذ القيد العكسي'));
       throw err;
@@ -313,9 +316,8 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
         if (err.code !== 'CONFIRM_DEFICIT' || !window.confirm(err.message)) throw err;
         await api.correctFundEntry(file.id, entryId, { ...payload, confirmDeficit: true });
       }
+      await Promise.all([loadData(), Promise.resolve(onRefresh())]);
       toast.success(t.fund.toastEntryCorrected);
-      loadData();
-      onRefresh();
     } catch (err: any) {
       toast.error(err.message || (isFr ? 'Échec de la correction' : 'فشل تصحيح القيد'));
       throw err;
@@ -742,9 +744,8 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
               }
             : file.serviceSnapshot
         }
-        onSuccess={() => {
-          loadData();
-          onRefresh();
+        onSuccess={async () => {
+          await Promise.all([loadData(), Promise.resolve(onRefresh())]);
         }}
         onSuccessAndPrint={(entryId) => navigate(`/files/${file.id}/fund/receipt/${entryId}`)}
       />
@@ -826,9 +827,8 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
         onClose={() => setIsOwnerRefundModalOpen(false)}
         fileId={file.id}
         actualCashInFund={Math.max(0, summary.actualCashInFund - (summary.totalRemainingPayables || 0))}
-        onSuccess={() => {
-          loadData();
-          onRefresh();
+        onSuccess={async () => {
+          await Promise.all([loadData(), Promise.resolve(onRefresh())]);
         }}
       />
 
@@ -839,9 +839,8 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
         accruedOfficeFee={summary.accruedOfficeFee}
         withdrawnOfficeFee={summary.withdrawnOfficeFee}
         deferredOfficeFee={summary.deferredOfficeFee}
-        onSuccess={() => {
-          loadData();
-          onRefresh();
+        onSuccess={async () => {
+          await Promise.all([loadData(), Promise.resolve(onRefresh())]);
         }}
       />
 
@@ -914,9 +913,8 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
         activeChapterCodes={chaptersAnalytics.map((c) => c.code)}
         workers={workers}
         onRefreshWorkers={loadData}
-        onSuccess={() => {
-          loadData();
-          onRefresh();
+        onSuccess={async () => {
+          await Promise.all([loadData(), Promise.resolve(onRefresh())]);
         }}
       />
 

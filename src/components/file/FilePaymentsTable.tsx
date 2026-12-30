@@ -24,7 +24,7 @@ interface FilePaymentsTableProps {
   transactions: TransactionRecord[];
   balance?: BalanceSummary;
   currentUser?: User | null;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void> | void;
 }
 
 export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
@@ -124,9 +124,9 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
           : {}),
       });
       idemKeyRef.current = newIdempotencyKey();
+      await onRefresh();
       toast.success(t.fileDetail.toastPaymentRecorded);
       setShowPaymentModal(false);
-      onRefresh();
     } catch (err: any) {
       toast.error(err.message || (isFr ? 'Échec d’enregistrement du paiement' : 'فشل تسجيل الدفعة'));
     } finally {
@@ -142,9 +142,9 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
         originalTransactionId: reversalTargetId,
         reversalReason: reason.trim(),
       });
+      await onRefresh();
       toast.success(t.fileDetail.toastReversed);
       setReversalTargetId(null);
-      onRefresh();
     } catch (err: any) {
       toast.error(err.message || (isFr ? 'Échec de l’extourne' : 'فشل تنفيذ القيد العكسي'));
     } finally {
@@ -181,9 +181,9 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
         notes: corrNotes,
         reason: corrReason.trim() || undefined,
       });
+      await onRefresh();
       toast.success(t.fund.toastEntryCorrected);
       setCorrectTarget(null);
-      onRefresh();
     } catch (err: any) {
       setCorrError(err.message || (isFr ? 'Échec de la correction' : 'فشل تصحيح الدفعة'));
     } finally {

@@ -13,6 +13,7 @@ export const batch2Fr: Batch2Dictionary = {
     quotePrintBtn: 'Imprimer le devis / estimation',
     quoteAcceptConfirmTitle: 'Confirmer la validation du devis',
     quoteAcceptConfirmMsg: 'Une fois le devis validé, toute modification de surface, d’honoraires ou de budget nécessitera un Avenant. Poursuivre ?',
+    quoteDraftNotice: 'Une fois le devis validé, toute modification de surface, d’honoraires ou de budget nécessitera un Avenant.',
     quoteAcceptedToast: 'Devis validé officiellement',
     progressTitle: 'Avancement physique du projet',
     progressAutoBadge: 'Automatique',

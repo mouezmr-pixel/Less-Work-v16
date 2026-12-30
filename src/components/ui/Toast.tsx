@@ -53,7 +53,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <ToastContext.Provider value={value}>
       {children}
       <div
-        className="fixed top-4 start-4 z-[var(--z-toast)] flex flex-col gap-2 w-[calc(100vw-2rem)] sm:w-full sm:max-w-sm pointer-events-none sm:px-0"
+        className="fixed bottom-4 end-4 z-[var(--z-toast)] flex flex-col-reverse gap-2 w-[calc(100vw-2rem)] sm:w-full sm:max-w-sm pointer-events-none sm:px-0"
         dir={dir}
         aria-live="polite"
       >

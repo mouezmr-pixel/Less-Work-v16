@@ -16,7 +16,7 @@ interface FundOfficeWithdrawalModalProps {
   accruedOfficeFee: number;
   withdrawnOfficeFee: number;
   deferredOfficeFee: number;
-  onSuccess: () => void;
+  onSuccess: () => Promise<void> | void;
 }
 
 export const FundOfficeWithdrawalModal: React.FC<FundOfficeWithdrawalModalProps> = ({
@@ -74,12 +74,12 @@ export const FundOfficeWithdrawalModal: React.FC<FundOfficeWithdrawalModalProps>
         description: description.trim(),
       });
       idemKeyRef.current = newIdempotencyKey();
+      await onSuccess();
       toast.success(
         isFr ? 'Prélèvement des honoraires enregistré avec succès' : 'تم تسجيل اقتطاع أتعاب المكتب بنجاح'
       );
       setAmount('');
       setDescription('');
-      onSuccess();
       onClose();
     } catch (err: any) {
       toast.error(
@@ -153,7 +153,7 @@ export const FundOfficeWithdrawalModal: React.FC<FundOfficeWithdrawalModalProps>
           required
           error={amountError}
         >
-          <div className="relative">
+          <div className="flex items-stretch gap-2" dir={dir}>
             <Input
               id="fund-withdrawal-amount"
               type="number"
@@ -166,11 +166,11 @@ export const FundOfficeWithdrawalModal: React.FC<FundOfficeWithdrawalModalProps>
                 if (amountError) setAmountError('');
               }}
               placeholder="0"
-              className="text-lg font-bold font-mono tabular-nums"
+              className="flex-1 text-lg font-bold font-mono tabular-nums"
               dir="ltr"
               disabled={isSubmitting}
             />
-            <span className="absolute start-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[var(--mute)] pointer-events-none">
+            <span className="shrink-0 min-h-[40px] px-3 inline-flex items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] text-xs font-bold text-[var(--mute)]">
               {t.currency.symbolDzd}
             </span>
           </div>
@@ -185,7 +185,7 @@ export const FundOfficeWithdrawalModal: React.FC<FundOfficeWithdrawalModalProps>
         </Field>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label={t.fund.depositDateLabel} htmlFor="fund-withdrawal-date" required>
+          <Field label={isFr ? 'Date du prélèvement' : 'تاريخ الاقتطاع'} htmlFor="fund-withdrawal-date" required>
             <Input
               id="fund-withdrawal-date"
               type="date"

@@ -14,7 +14,7 @@ interface FundOwnerRefundModalProps {
   onClose: () => void;
   fileId: string;
   actualCashInFund: number;
-  onSuccess: () => void;
+  onSuccess: () => Promise<void> | void;
 }
 
 export const FundOwnerRefundModal: React.FC<FundOwnerRefundModalProps> = ({
@@ -86,10 +86,10 @@ export const FundOwnerRefundModal: React.FC<FundOwnerRefundModalProps> = ({
         description: description.trim(),
       });
       idemKeyRef.current = newIdempotencyKey();
+      await onSuccess();
       toast.success(
         isFr ? 'Remboursement du reliquat enregistré' : 'تم تسجيل إرجاع فائض السيولة للمالك بنجاح'
       );
-      onSuccess();
       onClose();
     } catch (err: any) {
       toast.error(
@@ -149,7 +149,7 @@ export const FundOwnerRefundModal: React.FC<FundOwnerRefundModalProps> = ({
           required
           error={amountError}
         >
-          <div className="relative">
+          <div className="flex items-stretch gap-2" dir={dir}>
             <Input
               id="fund-owner-refund-amount"
               type="number"
@@ -163,11 +163,11 @@ export const FundOwnerRefundModal: React.FC<FundOwnerRefundModalProps> = ({
                 if (amountError) setAmountError('');
               }}
               placeholder="0"
-              className="text-lg font-bold font-mono tabular-nums"
+              className="flex-1 text-lg font-bold font-mono tabular-nums"
               dir="ltr"
               disabled={isSubmitting}
             />
-            <span className="absolute start-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[var(--mute)] pointer-events-none">
+            <span className="shrink-0 min-h-[40px] px-3 inline-flex items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] text-xs font-bold text-[var(--mute)]">
               {t.currency.symbolDzd}
             </span>
           </div>
@@ -175,7 +175,7 @@ export const FundOwnerRefundModal: React.FC<FundOwnerRefundModalProps> = ({
         </Field>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label={t.fund.depositDateLabel} htmlFor="fund-owner-refund-date" required>
+          <Field label={isFr ? 'Date de restitution' : 'تاريخ الإرجاع'} htmlFor="fund-owner-refund-date" required>
             <Input
               id="fund-owner-refund-date"
               type="date"
