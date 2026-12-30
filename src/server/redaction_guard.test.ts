@@ -28,7 +28,9 @@ const MONEY_LIKE = /fee|price|tax|amount|budget|cost|contract|estimate|salary|pa
 const SENTINEL = 987654;
 
 function topLevelFileItemFields(): Array<{ name: string; type: string }> {
-  const src = fs.readFileSync(path.resolve(process.cwd(), 'src/types/index.ts'), 'utf-8');
+  const src = fs
+    .readFileSync(path.resolve(process.cwd(), 'src/types/index.ts'), 'utf-8')
+    .replace(/\r\n/g, '\n');
   const start = src.indexOf('export interface FileItem');
   assert.ok(start >= 0, 'FileItem interface must exist');
   const end = src.indexOf('\n}\n', start);
