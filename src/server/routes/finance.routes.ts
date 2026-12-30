@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { Request, Response } from 'express';
 import crypto from 'node:crypto';
 import { db } from '../db.ts';
+import { lockedFileError } from '../fundGuards.ts';
 import { computeFileBalance, toMinorUnits, isValidIsoDate, getAlgeriaTodayIso, TransactionRecord } from '../../utils/money.ts';
 import { OfficeDirectCost, OfficeDirectCostCategory } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
@@ -80,6 +81,9 @@ async function recordFileTransaction(req: AuthenticatedRequest, res: Response, o
   const amountMinor = toMinorUnits(amount);
   if (amountMinor <= 0) {
     return res.status(400).json({ error: 'المبلغ المالي يجب أن يكون أكبر من الصفر' });
+  }
+  if (file.status === 'closed') {
+    return res.status(400).json({ error: lockedFileError(file) });
   }
 
   const txType = type === undefined || type === null || type === '' ? 'payment' : type;
@@ -331,6 +335,10 @@ export function registerFinanceRoutes(app: Express): void {
       const orig = data.transactions.find((t) => t.id === originalTransactionId);
       if (!orig) return res.status(404).json({ error: 'الحركة المالية الأصلية غير موجودة' });
 
+      const reversedFile = data.files.find((f) => f.id === orig.fileId);
+      if (reversedFile?.status === 'closed') {
+        return res.status(400).json({ error: lockedFileError(reversedFile) });
+      }
       if (orig.type === 'payment' && hasActiveRefund(data.transactions, orig.fileId)) {
         return res.status(400).json({ error: 'ألغِ حركة الإرجاع أولاً ثم عدّل الدفعة' });
       }
@@ -407,6 +415,20 @@ export function registerFinanceRoutes(app: Express): void {
       const newAmountMinor = toMinorUnits(amount);
       if (newAmountMinor <= 0) {
         return res.status(400).json({ error: 'المبلغ المصحح يجب أن يكون أكبر من الصفر' });
+      }
+      if (file.status === 'closed') {
+        return res.status(400).json({ error: lockedFileError(file) });
+      }
+      // A correction may always lower a payment, but it may not push the total above the fee
+      const others = computeFileBalance(
+        file.fee_total,
+        data.transactions.filter((t) => t.fileId === file.id && t.id !== orig.id)
+      );
+      const due = others.agreedFee > 0 ? others.agreedFee : others.totalInvoiced;
+      if (due > 0 && newAmountMinor > orig.amountMinor && newAmountMinor > others.remainingBalance) {
+        return res.status(400).json({
+          error: `المبلغ المصحح (${formatMoneyLTR(newAmountMinor)}) يتجاوز المتبقي الممكن تحصيله (${formatMoneyLTR(others.remainingBalance)})`,
+        });
       }
       if (date !== undefined && date !== null && date !== '' && resolveDateInput(date) === null) {
         return res.status(400).json({ error: 'تاريخ الدفعة المصححة غير صالح (YYYY-MM-DD)' });

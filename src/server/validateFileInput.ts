@@ -16,7 +16,7 @@ export function validateFileInput(req: Request, res: Response, next: NextFunctio
   const price = Number(b.newPricePerM2 ?? b.price_per_m2 ?? file?.price_per_m2 ?? 0);
   const areas = [area, Number(b.coveredAreaM2 ?? 0), Number(b.landAreaM2 ?? 0)];
   if (areas.some((a) => a > MAX_AREA_M2)) return void fail('المساحة أكبر من الحد المسموح');
-  const amounts = [price, Number(b.fixedFee ?? 0), Number(b.newFeeTotal ?? 0), area * price];
+  const amounts = [price, Number(b.fixedFee ?? 0), Number(b.newFixedFee ?? 0), Number(b.newFeeTotal ?? 0), area * price];
   if (amounts.some((v) => v > MAX_MINOR_UNITS)) return void fail('المبلغ أكبر من الحد المسموح');
   next();
 }

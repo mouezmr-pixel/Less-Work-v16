@@ -193,7 +193,9 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
     0;
 
   const feeRateLabel =
-    file.kind === 'office' && file.workshopEstimate?.supervisionFeePercent !== undefined
+    summary.feeMethod === 'monthly'
+      ? isFr ? 'forfait mensuel' : 'أتعاب شهرية ثابتة'
+      : file.kind === 'office' && file.workshopEstimate?.supervisionFeePercent !== undefined
       ? `${file.workshopEstimate.supervisionFeePercent}%`
       : file.serviceSnapshot?.pricingMethod === 'percentage'
       ? `${file.serviceSnapshot.value}%`
@@ -281,14 +283,19 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
   const handleReverse = async (entryId: string, reason: string) => {
     try {
       const target = entries.find((e) => e.id === entryId);
-      if (target?.type === 'expense') {
+      if (target?.type === 'expense' && summary.feeMethod !== 'monthly' && (summary.feeBasis ?? 'actual_expenses') === 'actual_expenses') {
         const fee = Math.round((target.amountMinor * summary.supervisionRatePercent) / 100);
         const owed = fee - summary.deferredOfficeFee;
         if (fee > 0 && owed > 0 && !window.confirm(isFr
           ? `Après cette annulation, le bureau devra ${owed} DA à la caisse (honoraires déjà retirés). Continuer ?`
           : `بعد هذا الإلغاء سيصبح المكتب مديناً للصندوق بـ${owed} دج (أتعاب سُحبت فعلاً). هل تتابع؟`)) return;
       }
-      await api.reverseFundEntry(entryId, reason);
+      try {
+        await api.reverseFundEntry(entryId, reason);
+      } catch (err: any) {
+        if (err.code !== 'CONFIRM_DEFICIT' || !window.confirm(err.message)) throw err;
+        await api.reverseFundEntry(entryId, reason, true);
+      }
       toast.success(t.fund.toastReversed);
       loadData();
       onRefresh();
@@ -300,7 +307,12 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
 
   const handleCorrect = async (entryId: string, payload: FundEntryCorrectionPayload) => {
     try {
-      await api.correctFundEntry(file.id, entryId, payload);
+      try {
+        await api.correctFundEntry(file.id, entryId, payload);
+      } catch (err: any) {
+        if (err.code !== 'CONFIRM_DEFICIT' || !window.confirm(err.message)) throw err;
+        await api.correctFundEntry(file.id, entryId, { ...payload, confirmDeficit: true });
+      }
       toast.success(t.fund.toastEntryCorrected);
       loadData();
       onRefresh();
@@ -509,7 +521,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
         deferredOfficeFee={summary.deferredOfficeFee}
         netAvailableForConstruction={summary.netAvailableForConstruction}
         totalRemainingPayables={summary.totalRemainingPayables}
-        supervisionRatePercent={summary.supervisionRatePercent}
+        supervisionRatePercent={(summary.feeBasis ?? 'actual_expenses') === 'actual_expenses' ? summary.supervisionRatePercent : 0}
         showDepositAllocation={showDepositAllocation}
         status={summary.status}
         feePercentLabel={feeRateLabel}
@@ -813,7 +825,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
         isOpen={isOwnerRefundModalOpen}
         onClose={() => setIsOwnerRefundModalOpen(false)}
         fileId={file.id}
-        actualCashInFund={summary.actualCashInFund}
+        actualCashInFund={Math.max(0, summary.actualCashInFund - (summary.totalRemainingPayables || 0))}
         onSuccess={() => {
           loadData();
           onRefresh();

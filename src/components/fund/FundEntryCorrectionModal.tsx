@@ -92,7 +92,7 @@ export const FundEntryCorrectionModal: React.FC<FundEntryCorrectionModalProps> =
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (numAmount <= 0) {
+    if (numAmount < 0 || (numAmount === 0 && !target.isCreditPurchase)) {
       setError(
         isFr ? 'Veuillez saisir un montant valide supérieur à zéro' : 'يرجى إدخال مبلغ صحيح أكبر من الصفر'
       );
@@ -183,7 +183,7 @@ export const FundEntryCorrectionModal: React.FC<FundEntryCorrectionModalProps> =
           <Input
             id="fund-correct-amount"
             type="number"
-            min="1"
+            min={target.isCreditPurchase ? "0" : "1"}
             step="1"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}

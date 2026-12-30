@@ -125,7 +125,7 @@ export const FundOwnerRefundModal: React.FC<FundOwnerRefundModalProps> = ({
       <form id="fund-owner-refund-form" onSubmit={handleSubmit} noValidate className="space-y-4 text-start" dir={dir}>
         <div className="p-3 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg flex items-center justify-between gap-2 text-xs">
           <span className="text-[var(--mute)] font-semibold">
-            {isFr ? 'Liquidité réelle disponible en caisse :' : 'السيولة الفعلية المتبقية في الصندوق:'}
+            {isFr ? 'Disponible à restituer (dettes déduites) :' : 'المتاح للإرجاع (بعد ديون الموردين):'}
           </span>
           <div className="flex items-center gap-2">
             <span className="font-mono font-extrabold text-[var(--ok)]">

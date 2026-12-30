@@ -47,7 +47,7 @@ export const WorkshopPortalStoryCard: React.FC<WorkshopPortalStoryCardProps> = (
           withdrawnOfficeFee={story.summary.withdrawnOfficeFee}
           deferredOfficeFee={story.summary.deferredOfficeFee}
           netAvailableForConstruction={story.summary.netAvailableForConstruction}
-          supervisionRatePercent={story.summary.supervisionRatePercent}
+          supervisionRatePercent={(story.summary.feeBasis ?? 'actual_expenses') === 'actual_expenses' ? story.summary.supervisionRatePercent : 0}
           showDepositAllocation={story.showDepositAllocation}
           status={story.summary.status}
           feePercentLabel={story.summary.feePercentLabel}

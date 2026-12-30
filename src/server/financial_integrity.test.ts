@@ -1,0 +1,347 @@
+import { cleanupTestEnv } from './test_env.ts';
+
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { app } from '../../server.ts';
+import { db, hashToken } from './db.ts';
+import { hashPassword } from './auth.ts';
+
+let server: http.Server;
+let baseUrl = '';
+const tok: Record<string, string> = {};
+const D = '2026-06-01';
+let workerId = '';
+let counter = 0;
+
+before(async () => {
+  process.env.NODE_ENV = 'test';
+  db.clearAllData();
+  const data = db.get();
+  const passwordHash = hashPassword('Integrity2026!');
+  const now = new Date().toISOString();
+  for (const role of ['manager', 'finance', 'architect', 'workshop_lead'] as const) {
+    const id = `fi-${role}`;
+    data.users.push({ id, username: id, displayName: id, role, passwordHash, createdAt: now } as any);
+    const raw = crypto.randomBytes(24).toString('hex');
+    data.sessions.push({ id: `s-${id}`, tokenHash: hashToken(raw), userId: id, createdAt: now, expiresAt: new Date(Date.now() + 3600_000).toISOString() });
+    tok[role] = raw;
+  }
+  data.workers = data.workers || [];
+  workerId = 'fi-worker';
+  data.workers.push({ id: workerId, name: 'مورد', phone: '0550000001', trade: 'store_steel', partyType: 'store', isActive: true, createdAt: now } as any);
+  db.save();
+  await new Promise<void>((resolve) => {
+    server = http.createServer(app);
+    server.listen(0, '127.0.0.1', () => {
+      baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      resolve();
+    });
+  });
+});
+
+after(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  cleanupTestEnv();
+});
+
+async function api(method: string, path: string, body?: unknown, role = 'manager') {
+  const r = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok[role]}` },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  return { status: r.status, body: (await r.json().catch(() => ({}))) as any };
+}
+
+async function createFile(extra: Record<string, unknown>) {
+  counter++;
+  const r = await api('POST', '/api/files', {
+    clientName: `زبون ${counter}`,
+    clientPhone: `05501000${String(counter).padStart(2, '0')}`,
+    propertyAddress: 'الوادي',
+    area_m2: 100,
+    ...extra,
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return (r.body.file ?? r.body) as any;
+}
+const office = (extra: Record<string, unknown> = {}) => createFile({ kind: 'office', pricingMode: 'per_m2', price_per_m2: 1000, ...extra });
+const fixedOffice = () => office({ pricingMode: 'fixed', fixedFee: 300_000, price_per_m2: undefined });
+const workshop = (snapshot: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+  createFile({
+    kind: 'workshop',
+    contractValue: 2_000_000,
+    serviceSnapshot: { serviceName: 'متابعة', pricingMethod: 'percentage', value: 10, ...snapshot },
+    ...extra,
+  });
+
+const stored = (id: string) => db.get().files.find((f) => f.id === id)!;
+const summary = async (id: string) => (await api('GET', `/api/files/${id}/fund`)).body.summary;
+const deposit = (id: string, amount: number) => api('POST', `/api/files/${id}/fund/deposits`, { amount, date: D, description: 'إيداع' });
+const expense = (id: string, amount: number, extra: Record<string, unknown> = {}) =>
+  api('POST', `/api/files/${id}/fund/expenses`, { amount, date: D, description: 'مصروف', ...extra });
+const creditPurchase = (id: string, paid: number, total: number) =>
+  expense(id, paid, { workerId, isCreditPurchase: true, agreedTotalAmount: total });
+const correct = (id: string, entryId: string, amount: number, extra: Record<string, unknown> = {}) =>
+  api('POST', `/api/files/${id}/fund/entries/${entryId}/correct`, { amount, date: D, description: 'تصحيح', ...extra });
+const reverse = (entryId: string, extra: Record<string, unknown> = {}) =>
+  api('POST', `/api/fund/${entryId}/reverse`, { reversalReason: 'خطأ', ...extra });
+const accept = (id: string) => api('PATCH', `/api/files/${id}`, { quoteStatus: 'accepted' });
+
+describe('Workshop fund: corrections keep their meaning', () => {
+  test('correcting a credit purchase keeps the debt', async () => {
+    const w = await workshop();
+    await deposit(w.id, 500_000);
+    const buy = await creditPurchase(w.id, 20_000, 100_000);
+    assert.equal((await correct(w.id, buy.body.id, 25_000)).status, 201);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 75_000);
+  });
+
+  test('correcting a settlement stays attached to its debt, also after the purchase is corrected', async () => {
+    const w = await workshop();
+    await deposit(w.id, 500_000);
+    const buy = await creditPurchase(w.id, 20_000, 100_000);
+    const pay = await expense(w.id, 80_000, { settlementOfEntryId: buy.body.id });
+    await correct(w.id, pay.body.id, 70_000);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 10_000);
+    await correct(w.id, buy.body.id, 25_000);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 5_000);
+  });
+
+  test('data already damaged by an old correction is read correctly', async () => {
+    const w = await workshop();
+    await deposit(w.id, 500_000);
+    const buy = await creditPurchase(w.id, 20_000, 100_000);
+    const fixed = await correct(w.id, buy.body.id, 20_000);
+    const entry = db.get().fundEntries.find((e) => e.id === fixed.body.corrected.id)!;
+    delete entry.isCreditPurchase; // what the previous code used to write
+    delete entry.agreedTotalAmount;
+    assert.equal((await summary(w.id)).totalRemainingPayables, 80_000);
+  });
+
+  test('a purchase with active settlements cannot be reversed or shrunk below what was paid', async () => {
+    const w = await workshop();
+    await deposit(w.id, 500_000);
+    const buy = await creditPurchase(w.id, 20_000, 100_000);
+    await expense(w.id, 50_000, { settlementOfEntryId: buy.body.id });
+    assert.equal((await reverse(buy.body.id)).status, 400);
+    assert.equal((await correct(w.id, buy.body.id, 60_000)).status, 400);
+  });
+
+  test('a deposit correction keeps the remitter and payment method', async () => {
+    const w = await workshop();
+    const dep = await api('POST', `/api/files/${w.id}/fund/deposits`, { amount: 1000, date: D, description: 'x', remittedBy: 'الأب', paymentMethod: 'CCP' });
+    const fixed = await correct(w.id, dep.body.id, 2000);
+    assert.equal(fixed.body.corrected.remittedBy, 'الأب');
+    assert.equal(fixed.body.corrected.paymentMethod, 'CCP');
+  });
+});
+
+describe('Workshop fund: the fee the fund uses is the agreed fee', () => {
+  test('monthly fee: months x amount, not a percentage of expenses', async () => {
+    const start = new Date(Date.now() - 45 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const w = await workshop({ pricingMethod: 'monthly', value: 50_000, monthlyAmount: 50_000 }, { startDate: start });
+    await deposit(w.id, 3_000_000);
+    await expense(w.id, 2_000_000);
+    const file = (await api('GET', `/api/files/${w.id}`)).body;
+    const s = await summary(w.id);
+    assert.equal(s.feeMethod, 'monthly');
+    assert.equal(s.accruedOfficeFee, file.workshopFollowUp.followUpFee);
+    assert.equal(s.accruedOfficeFee, 100_000);
+    const tooMuch = await api('POST', `/api/files/${w.id}/fund/office-withdrawals`, { amount: 100_001, date: D, description: 'x' });
+    assert.equal(tooMuch.status, 400);
+  });
+
+  test('percentage of the contract value is what the fund accrues', async () => {
+    const w = await workshop({ percentageBasis: 'contract_value' });
+    await expense(w.id, 500_000);
+    assert.equal((await summary(w.id)).accruedOfficeFee, 200_000);
+  });
+
+  test('a rate addendum reaches the fund even after the estimate editor was used', async () => {
+    const w = await workshop();
+    await api('PATCH', `/api/files/${w.id}/workshop-estimate`, { mode: 'manual', estimatedCost: 2_000_000, supervisionFeePercent: 10 });
+    await accept(w.id);
+    await expense(w.id, 1_000_000);
+    await api('POST', `/api/files/${w.id}/addenda`, {
+      newServiceSnapshot: { serviceName: 'متابعة', pricingMethod: 'percentage', value: 20 },
+      type: 'method_change',
+      reason: 'رفع النسبة',
+    });
+    assert.equal((await summary(w.id)).accruedOfficeFee, 200_000);
+  });
+
+  test('after acceptance only the manager changes the rate, and it is recorded as an addendum', async () => {
+    const w = await workshop();
+    await accept(w.id);
+    stored(w.id).ownerId = 'fi-architect';
+    const edit = { mode: 'manual', estimatedCost: 2_000_000, supervisionFeePercent: 40, reason: 'اتفاق جديد' };
+    assert.equal((await api('PATCH', `/api/files/${w.id}/workshop-estimate`, edit, 'architect')).status, 403);
+    assert.equal((await api('PATCH', `/api/files/${w.id}/workshop-estimate`, edit, 'finance')).status, 403);
+    assert.equal((await api('PATCH', `/api/files/${w.id}/workshop-estimate`, { ...edit, reason: '' })).status, 400);
+    assert.equal((await api('PATCH', `/api/files/${w.id}/workshop-estimate`, edit)).status, 200);
+    assert.ok(db.get().addenda.some((a) => a.fileId === w.id && a.type === 'method_change' && a.status === 'approved'));
+  });
+});
+
+describe('Workshop fund: money cannot appear or disappear', () => {
+  test('a refund cannot exceed what was spent', async () => {
+    const w = await workshop();
+    const r = await api('POST', `/api/files/${w.id}/fund/expenses`, { type: 'refund', amount: 500_000, date: D, description: 'x' }, 'workshop_lead');
+    assert.equal(r.status, 400);
+  });
+
+  test('owner refund keeps the money owed to suppliers', async () => {
+    const w = await workshop();
+    await deposit(w.id, 100_000);
+    await creditPurchase(w.id, 0, 90_000);
+    const back = (amount: number) => api('POST', `/api/files/${w.id}/fund/owner-refunds`, { amount, date: D, description: 'x' });
+    assert.equal((await back(10_001)).status, 400);
+    assert.equal((await back(10_000)).status, 201);
+  });
+
+  test('reversing a spent deposit needs an explicit confirmation', async () => {
+    const w = await workshop();
+    const dep = await deposit(w.id, 100_000);
+    await expense(w.id, 80_000);
+    const first = await reverse(dep.body.id);
+    assert.equal(first.status, 409);
+    assert.equal(first.body.code, 'CONFIRM_DEFICIT');
+    assert.equal((await reverse(dep.body.id, { confirmDeficit: true })).status, 201);
+  });
+
+  test('closing or cancelling with open balances needs the manager to acknowledge them', async () => {
+    const w = await workshop();
+    await deposit(w.id, 500_000);
+    await creditPurchase(w.id, 0, 200_000);
+    const cancel = { status: 'closed', closeReason: 'project_stopped' };
+    const blocked = await api('PATCH', `/api/files/${w.id}`, cancel);
+    assert.equal(blocked.status, 400);
+    assert.equal(blocked.body.code, 'FUND_BALANCES_OPEN');
+    assert.equal((await api('PATCH', `/api/files/${w.id}`, { ...cancel, acknowledgeFundBalances: true }, 'finance')).status, 400);
+    assert.equal((await api('PATCH', `/api/files/${w.id}`, { ...cancel, acknowledgeFundBalances: true })).status, 200);
+    // afterwards: settling money is possible, new purchases are not
+    assert.equal((await expense(w.id, 1000)).status, 400);
+    const debt = db.get().fundEntries.find((e) => e.fileId === w.id && e.isCreditPurchase)!;
+    assert.equal((await expense(w.id, 200_000, { settlementOfEntryId: debt.id })).status, 201);
+  });
+});
+
+describe('Office fees', () => {
+  test('a fixed fee does not become zero when the area changes', async () => {
+    const f = await fixedOffice();
+    const r = await api('PATCH', `/api/files/${f.id}`, { coveredAreaM2: 120, price_per_m2: 0, editReason: 'مساحة' });
+    assert.equal(r.status, 200);
+    assert.equal(stored(f.id).fee_total, 300_000);
+  });
+
+  test('a fixed fee survives an area addendum, and changes when a new lump sum is given', async () => {
+    const f = await fixedOffice();
+    await accept(f.id);
+    await api('POST', `/api/files/${f.id}/addenda`, { newArea: 130, newPricePerM2: 0, reason: 'x' });
+    assert.equal(stored(f.id).fee_total, 300_000);
+    await api('POST', `/api/files/${f.id}/addenda`, { newArea: 130, newFixedFee: 350_000, reason: 'x' });
+    assert.equal(stored(f.id).fee_total, 350_000);
+  });
+
+  test('staff without finance rights cannot change a fixed lump sum', async () => {
+    const f = await fixedOffice();
+    stored(f.id).ownerId = 'fi-architect';
+    const r = await api('PATCH', `/api/files/${f.id}`, { fixedFee: 1000, editReason: 'x' }, 'architect');
+    assert.equal(r.status, 403);
+    assert.equal(stored(f.id).fee_total, 300_000);
+  });
+
+  test('older records: the billed fee wins over a stale gross, and a zeroed fee is recovered', async () => {
+    const stale = await fixedOffice();
+    Object.assign(stored(stale.id), { fee_ht: 350_000, fee_total: 350_000 }); // grossAmountHt still 300000
+    await api('PATCH', `/api/files/${stale.id}`, { coveredAreaM2: 120, price_per_m2: 0, editReason: 'x' });
+    assert.equal(stored(stale.id).fee_total, 350_000);
+    const zeroed = await fixedOffice();
+    Object.assign(stored(zeroed.id), { fee_ht: 0, fee_total: 0 });
+    await api('PATCH', `/api/files/${zeroed.id}`, { coveredAreaM2: 120, price_per_m2: 0, editReason: 'x' });
+    assert.equal(stored(zeroed.id).fee_total, 300_000);
+    const veryOld = await fixedOffice();
+    delete (stored(veryOld.id) as any).grossAmountHt;
+    delete (stored(veryOld.id) as any).fee_ht;
+    await api('PATCH', `/api/files/${veryOld.id}`, { coveredAreaM2: 120, price_per_m2: 0, editReason: 'x' });
+    assert.equal(stored(veryOld.id).fee_total, 300_000);
+  });
+
+  test('the agreed discount survives an edit and an addendum', async () => {
+    const draft = await office({ discountType: 'percent', discountValue: 20 });
+    await api('PATCH', `/api/files/${draft.id}`, { coveredAreaM2: 110, editReason: 'x' });
+    assert.equal(stored(draft.id).fee_total, 88_000);
+    const signed = await office({ discountType: 'percent', discountValue: 20 });
+    await accept(signed.id);
+    await api('POST', `/api/files/${signed.id}/addenda`, { newArea: 110, reason: 'x' });
+    assert.equal(stored(signed.id).fee_total, 88_000);
+  });
+
+  test('an addendum requested by finance is applied when approved, only once and only on its file', async () => {
+    const f = await office();
+    const other = await office();
+    await api('PATCH', `/api/files/${f.id}/workshop-estimate`, { mode: 'manual', estimatedCost: 3_000_000 });
+    await accept(f.id);
+    const a = await api('POST', `/api/files/${f.id}/addenda`, { newArea: 200, reason: 'طابق' }, 'finance');
+    assert.equal((await api('PATCH', `/api/files/${other.id}/addenda/${a.body.id}`, { status: 'approved' })).status, 404);
+    assert.equal((await api('PATCH', `/api/files/${f.id}/addenda/${a.body.id}`, { status: 'approved' })).status, 200);
+    assert.equal(stored(f.id).fee_total, 200_000);
+    assert.equal((await api('PATCH', `/api/files/${f.id}/addenda/${a.body.id}`, { status: 'rejected' })).status, 409);
+  });
+
+  test('a payment correction cannot exceed the fee', async () => {
+    const f = await office();
+    const p = await api('POST', `/api/files/${f.id}/payments`, { amount: 50_000, date: D });
+    const fix = (amount: number) => api('POST', `/api/files/${f.id}/payments/${p.body.transaction.id}/correct`, { amount, date: D });
+    assert.equal((await fix(900_000)).status, 400);
+    assert.equal((await fix(100_000)).status, 201);
+  });
+
+  test('cancel-and-settle keeps the VAT split', async () => {
+    const f = await office({ taxEnabled: true, taxRate: 19 });
+    await api('POST', `/api/files/${f.id}/payments`, { amount: 59_500, date: D });
+    await api('PATCH', `/api/files/${f.id}`, { status: 'closed', closeReason: 'project_stopped', settleOfficeFeeToPaid: true });
+    const s = stored(f.id);
+    assert.deepEqual([s.fee_total, s.fee_ht, s.tax_amount], [59_500, 50_000, 9_500]);
+  });
+});
+
+describe('File lifecycle guards', () => {
+  test('closed and disputed files cannot be repriced; a paid dispute claim drops to zero', async () => {
+    const f = await office();
+    await api('POST', `/api/files/${f.id}/dispute-close`, { reason: 'نزاع' });
+    assert.equal((await api('PATCH', `/api/files/${f.id}`, { price_per_m2: 5000, editReason: 'x' })).status, 400);
+    assert.equal((await api('POST', `/api/files/${f.id}/addenda`, { newArea: 900, reason: 'x' })).status, 400);
+    assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 100_000, date: D })).status, 201);
+    const treasury = (await api('GET', '/api/treasury/overview')).body;
+    assert.equal(treasury.claims.frozenDisputeFiles.find((x: any) => x.fileId === f.id).claimAmount, 0);
+  });
+
+  test('only the manager can withdraw a client acceptance, and the value is validated', async () => {
+    const f = await office();
+    await accept(f.id);
+    stored(f.id).ownerId = 'fi-architect';
+    assert.equal((await api('PATCH', `/api/files/${f.id}`, { quoteStatus: 'draft' }, 'architect')).status, 403);
+    assert.equal((await api('PATCH', `/api/files/${f.id}`, { quoteStatus: 'anything' })).status, 400);
+  });
+
+  test('a refused file leaves no orphan client, and references are checked', async () => {
+    const before = db.get().clients.length;
+    const bad = await api('POST', '/api/files', { clientName: 'يتيم', clientPhone: '0550999999', kind: 'office' });
+    assert.equal(bad.status, 400);
+    assert.equal(db.get().clients.length, before);
+    const f = await office();
+    assert.equal((await api('POST', '/api/files', { clientId: f.clientId, propertyId: 'nope', kind: 'office', area_m2: 1, price_per_m2: 1 })).status, 400);
+    assert.equal((await api('POST', '/api/files', { clientName: 'a', clientPhone: '0550999998', kind: 'xyz' })).status, 400);
+  });
+
+  test('switching the pricing mode is applied, not silently ignored', async () => {
+    const f = await office();
+    assert.equal((await api('PATCH', `/api/files/${f.id}`, { pricingMode: 'fixed', editReason: 'x' })).status, 400);
+    assert.equal((await api('PATCH', `/api/files/${f.id}`, { pricingMode: 'fixed', fixedFee: 250_000, editReason: 'x' })).status, 200);
+    assert.deepEqual([stored(f.id).pricingMode, stored(f.id).fee_total], ['fixed', 250_000]);
+  });
+});

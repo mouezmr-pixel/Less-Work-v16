@@ -16,7 +16,9 @@ import {
   WorkshopStorySnapshot,
   Client,
 } from '../types/index.ts';
-import { roundHalfUp } from './money.ts';
+import { roundHalfUp, getAlgeriaTodayIso } from './money.ts';
+import { calculateFollowUpFee } from './services.ts';
+import type { MonthCountingMethod, PercentageBasis } from '../types/index.ts';
 import { computeProjectProgress } from './progress.ts';
 import type { AppLanguage } from '../i18n/types.ts';
 
@@ -443,26 +445,92 @@ export function getFileSupervisionRatePercent(
   file?: Pick<FileItem, 'kind' | 'workshopEstimate' | 'serviceSnapshot'> | null
 ): number {
   if (!file) return 15;
-  if (
-    file.workshopEstimate?.supervisionFeePercent !== undefined &&
-    file.workshopEstimate.supervisionFeePercent !== null &&
-    !isNaN(Number(file.workshopEstimate.supervisionFeePercent))
-  ) {
-    return Math.max(0, Math.min(100, Number(file.workshopEstimate.supervisionFeePercent)));
+  const clamp = (v: unknown) => Math.max(0, Math.min(100, Number(v)));
+  const usable = (v: unknown) => v !== undefined && v !== null && !isNaN(Number(v));
+  const snap = file.serviceSnapshot;
+  const snapRate = snap?.pricingMethod === 'percentage' && usable(snap.value) ? clamp(snap.value) : undefined;
+  // Workshop files: the service snapshot is what addenda and the estimate editor update.
+  if (file.kind === 'workshop' && snapRate !== undefined) return snapRate;
+  if (usable(file.workshopEstimate?.supervisionFeePercent)) return clamp(file.workshopEstimate!.supervisionFeePercent);
+  return snapRate ?? 15;
+}
+
+export type FollowUpFileInput = Pick<FileItem, 'kind' | 'workshopEstimate' | 'serviceSnapshot'> &
+  Partial<Pick<FileItem, 'startDate' | 'endDate' | 'createdAt' | 'closedAt' | 'contractValue' | 'estimatedBudget'>>;
+
+export interface FollowUpTerms {
+  method: 'percentage' | 'monthly';
+  rate: number;
+  basis: PercentageBasis;
+  monthlyAmount: number;
+}
+
+/** The one place that says HOW a file's follow-up fee is computed. */
+export function resolveFollowUpTerms(file?: FollowUpFileInput | null): FollowUpTerms {
+  const snap = file?.serviceSnapshot;
+  if (file?.kind === 'workshop' && snap?.pricingMethod === 'monthly') {
+    return { method: 'monthly', rate: 0, basis: 'actual_expenses', monthlyAmount: Number(snap.monthlyAmount ?? snap.value ?? 0) };
   }
-  if (
-    file.serviceSnapshot?.pricingMethod === 'percentage' &&
-    file.serviceSnapshot.value !== undefined &&
-    !isNaN(Number(file.serviceSnapshot.value))
-  ) {
-    return Math.max(0, Math.min(100, Number(file.serviceSnapshot.value)));
-  }
-  return 15;
+  const basis =
+    (file?.kind === 'workshop' ? snap?.percentageBasis : file?.workshopEstimate?.feeBasis) || 'actual_expenses';
+  return { method: 'percentage', rate: getFileSupervisionRatePercent(file), basis, monthlyAmount: 0 };
+}
+
+/** Last day that monthly fees accrue for: never in the future, never after closing or the end date. */
+export function followUpAccrualEndDate(file: FollowUpFileInput, asOf: string = getAlgeriaTodayIso()): string {
+  const candidates = [asOf, file.endDate || file.serviceSnapshot?.endDate, file.closedAt?.slice(0, 10)].filter(
+    (d): d is string => Boolean(d)
+  );
+  return candidates.sort()[0];
+}
+
+/**
+ * Append-only corrections create a new entry. This view makes the new entry keep the meaning of the
+ * one it replaced (credit purchase / debt settlement / remitter), and points settlements at the
+ * live version of their purchase. It also heals data corrected before these fields were copied.
+ */
+export function resolveFundEntries(entries: FundEntry[]): FundEntry[] {
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const latest = (id: string): string => {
+    const seen = new Set<string>();
+    let cur = byId.get(id);
+    while (cur?.correctedToEntryId && byId.has(cur.correctedToEntryId) && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      cur = byId.get(cur.correctedToEntryId);
+    }
+    return cur?.id ?? id;
+  };
+
+  return entries.map((entry) => {
+    let out = entry;
+    const seen = new Set<string>();
+    let prevId = entry.correctedFromEntryId;
+    while (prevId && !seen.has(prevId)) {
+      seen.add(prevId);
+      const prev = byId.get(prevId);
+      if (!prev) break;
+      if (!out.isCreditPurchase && !out.settlementOfEntryId) {
+        if (prev.settlementOfEntryId) out = { ...out, settlementOfEntryId: prev.settlementOfEntryId };
+        else if (prev.isCreditPurchase)
+          out = { ...out, isCreditPurchase: true, agreedTotalAmount: prev.agreedTotalAmount };
+      }
+      if (!out.remittedBy && prev.remittedBy) out = { ...out, remittedBy: prev.remittedBy };
+      if (!out.paymentMethod && prev.paymentMethod) out = { ...out, paymentMethod: prev.paymentMethod };
+      prevId = prev.correctedFromEntryId;
+    }
+    if (out.settlementOfEntryId) {
+      const target = latest(out.settlementOfEntryId);
+      if (target !== out.settlementOfEntryId) out = { ...out, settlementOfEntryId: target };
+    }
+    return out;
+  });
 }
 
 export interface ComputeFundSummaryOptions {
   supervisionRatePercent?: number;
-  file?: Pick<FileItem, 'kind' | 'workshopEstimate' | 'serviceSnapshot'> | null;
+  file?: FollowUpFileInput | null;
+  monthCountingMethod?: MonthCountingMethod;
+  asOf?: string;
 }
 
 /**
@@ -474,9 +542,10 @@ export interface ComputeFundSummaryOptions {
  * - netAvailableForConstruction = totalDeposits - constructionExpenses - Math.max(accruedOfficeFee, withdrawnOfficeFee).
  */
 export function computeFundSummary(
-  entries: FundEntry[],
+  rawEntries: FundEntry[],
   options: ComputeFundSummaryOptions = {}
 ): FundSummary {
+  const entries = resolveFundEntries(rawEntries);
   const reversedEntryIds = new Set<string>();
   for (const entry of entries) {
     if (entry.type === 'reversal' && entry.reversalOfId) {
@@ -584,15 +653,35 @@ export function computeFundSummary(
     wt.remaining = Math.max(0, wt.agreed - wt.paid);
   }
 
-  const supervisionRatePercent =
+  const forcedRate =
     options.supervisionRatePercent !== undefined && !isNaN(Number(options.supervisionRatePercent))
       ? Math.max(0, Math.min(100, Number(options.supervisionRatePercent)))
-      : options.file
-      ? getFileSupervisionRatePercent(options.file)
-      : 15;
+      : undefined;
+  const terms = resolveFollowUpTerms(options.file);
+  const feeMethod = forcedRate !== undefined ? 'percentage' : terms.method;
+  const feeBasis = forcedRate !== undefined ? 'actual_expenses' : terms.basis;
+  const supervisionRatePercent = forcedRate ?? terms.rate;
 
   const totalDeposits = grossDeposits - ownerRefunds;
-  const accruedOfficeFee = roundHalfUp((Math.max(0, constructionExpenses) * supervisionRatePercent) / 100);
+  const file = options.file;
+  const accruedOfficeFee =
+    feeMethod === 'monthly' && file
+      ? calculateFollowUpFee(0, 'actual_expenses', {
+          method: 'monthly',
+          monthlyAmount: terms.monthlyAmount,
+          startDate: file.startDate || file.serviceSnapshot?.startDate || file.createdAt?.slice(0, 10),
+          endDate: followUpAccrualEndDate(file, options.asOf),
+          monthCountingMethod: options.monthCountingMethod || 'started_month',
+        })
+      : calculateFollowUpFee(supervisionRatePercent, feeBasis, {
+          actualExpenses: Math.max(0, constructionExpenses),
+          contractValue:
+            file?.workshopEstimate?.estimatedConstructionCost ||
+            file?.contractValue ||
+            file?.estimatedBudget?.result ||
+            0,
+          ownerFundsReceived: totalDeposits,
+        });
   const deferredOfficeFee = accruedOfficeFee - withdrawnOfficeFee;
   const actualCashInFund = totalDeposits - constructionExpenses - withdrawnOfficeFee;
   const reservedFee = Math.max(accruedOfficeFee, withdrawnOfficeFee);
@@ -602,7 +691,10 @@ export function computeFundSummary(
   let status: 'ok' | 'low' | 'over' = 'ok';
   if (actualCashInFund < 0 || netAvailableForConstruction < 0) {
     status = 'over';
-  } else if (totalDeposits > 0 && netAvailableForConstruction < roundHalfUp(totalDeposits * 0.15)) {
+  } else if (
+    actualCashInFund < totalRemainingPayables ||
+    (totalDeposits > 0 && netAvailableForConstruction < roundHalfUp(totalDeposits * 0.15))
+  ) {
     status = 'low';
   } else {
     status = 'ok';
@@ -614,6 +706,8 @@ export function computeFundSummary(
     ownerRefunds,
     constructionExpenses,
     supervisionRatePercent,
+    feeMethod,
+    feeBasis,
     accruedOfficeFee,
     withdrawnOfficeFee,
     deferredOfficeFee,
@@ -803,9 +897,10 @@ export function computeOwnerDepositsTimeline(entries: FundEntry[]): DepositTimel
 export function computeContractorsSummary(
   workers: Worker[],
   files: FileItem[],
-  fundEntries: FundEntry[],
+  rawFundEntries: FundEntry[],
   tasks: Task[]
 ): ContractorProfileSummary[] {
+  const fundEntries = resolveFundEntries(rawFundEntries);
   const reversedIds = new Set<string>();
   for (const e of fundEntries) {
     if (e.type === 'reversal' && e.reversalOfId) {
@@ -887,9 +982,10 @@ export function computeContractorDetail(
   worker: Worker,
   files: FileItem[],
   clients: Client[],
-  fundEntries: FundEntry[],
+  rawFundEntries: FundEntry[],
   tasks: Task[]
 ): ContractorDetailResponse {
+  const fundEntries = resolveFundEntries(rawFundEntries);
   const [summary] = computeContractorsSummary([worker], files, fundEntries, tasks);
   const reversedIds = new Set<string>();
   for (const e of fundEntries) {
@@ -981,9 +1077,10 @@ export function buildWorkshopStorySnapshot(
   file: FileItem,
   entries: FundEntry[],
   tasks: Task[],
-  globalChapters?: WorkshopChapterDef[]
+  globalChapters?: WorkshopChapterDef[],
+  monthCountingMethod?: MonthCountingMethod
 ): WorkshopStorySnapshot {
-  const summary = computeFundSummary(entries, { file });
+  const summary = computeFundSummary(entries, { file, monthCountingMethod });
   const chapters = computeChapterAnalytics(entries, file.fundChapters, globalChapters);
   const deposits = computeOwnerDepositsTimeline(entries);
   const projectProgress = computeProjectProgress(file, tasks);
@@ -1017,7 +1114,9 @@ export function buildWorkshopStorySnapshot(
       netAvailableForConstruction: summary.netAvailableForConstruction,
       status: summary.status,
       consumedPercent,
-      feePercentLabel: feeRate !== undefined ? `${feeRate}%` : undefined,
+      feePercentLabel:
+        summary.feeMethod === 'monthly' ? 'شهرياً' : feeRate !== undefined ? `${feeRate}%` : undefined,
+      feeBasis: summary.feeMethod === 'monthly' ? undefined : summary.feeBasis,
     },
     deposits,
     chapters: chapters.map((ch) => ({

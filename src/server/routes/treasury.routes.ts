@@ -41,6 +41,7 @@ export function registerTreasuryRoutes(app: Express) {
         transactions: data.transactions || [],
         fundEntries: data.fundEntries || [],
         officeExpenses: data.officeExpenses || [],
+        monthCountingMethod: data.settings.monthCountingMethod,
         from: fromRaw || null,
         to: toRaw || null,
       });

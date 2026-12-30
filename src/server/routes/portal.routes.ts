@@ -144,7 +144,8 @@ export function registerPortalRoutes(app: Express): void {
               file,
               (data.fundEntries || []).filter((e) => e.fileId === file.id),
               fileTasks,
-              data.settings.defaultWorkshopChapters
+              data.settings.defaultWorkshopChapters,
+              data.settings.monthCountingMethod
             )
           : undefined;
 

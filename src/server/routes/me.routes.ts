@@ -259,7 +259,8 @@ export function registerMeRoutes(app: Express): void {
               file,
               (data.fundEntries || []).filter((e) => e.fileId === file.id),
               fileTasksAll,
-              data.settings.defaultWorkshopChapters
+              data.settings.defaultWorkshopChapters,
+              data.settings.monthCountingMethod
             ),
           }
         : {}),

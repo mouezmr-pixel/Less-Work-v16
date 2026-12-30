@@ -1,9 +1,12 @@
 import { validateFileInput } from '../validateFileInput.ts';
+import { lockedFileError, ownerRefundable } from '../fundGuards.ts';
+import { computeOfficeFee, applyOfficeFee, fixedGrossFee } from '../../utils/officeFee.ts';
+import { followUpAccrualEndDate, getFileSupervisionRatePercent } from '../../utils/fund.ts';
 import type { Express } from 'express';
 import { Response } from 'express';
 import crypto from 'node:crypto';
 import { db, hashToken } from '../db.ts';
-import { computeFileBalance, calculateFeeTotal, calculateTaxBreakdown, calculateDiscountedFee, getAlgeriaCurrentYear, getAlgeriaTodayIso } from '../../utils/money.ts';
+import { computeFileBalance, calculateFeeTotal, calculateTaxBreakdown, calculateDiscountedFee, getAlgeriaCurrentYear, getAlgeriaTodayIso, roundHalfUp } from '../../utils/money.ts';
 import {
   validateFileCanClose,
   isOfficeAccountEnabled,
@@ -59,6 +62,51 @@ const VALID_FILE_STATUSES = new Set<string>([
   'closed',
   'disputed',
 ]);
+
+/** Applies an approved addendum: used both when the manager creates it and when a pending one is approved. */
+function applyAddendum(file: FileItem, addendum: Addendum): void {
+  if (addendum.type === 'budget_change') {
+    const budget = addendum.newEstimatedBudget?.result ?? addendum.newContractValue;
+    if (budget !== undefined) file.contractValue = Number(budget);
+    if (addendum.newEstimatedBudget) file.estimatedBudget = addendum.newEstimatedBudget;
+    if (file.workshopEstimate && budget !== undefined) {
+      file.workshopEstimate = {
+        ...file.workshopEstimate,
+        estimatedConstructionCost: Number(budget),
+        estimatedBudget: addendum.newEstimatedBudget ?? file.workshopEstimate.estimatedBudget,
+      };
+    }
+  } else if (addendum.type === 'method_change') {
+    const snapshot = addendum.newServiceSnapshot;
+    if (snapshot) {
+      if (!file.originalServiceSnapshot && file.serviceSnapshot) {
+        file.originalServiceSnapshot = { ...file.serviceSnapshot };
+      }
+      file.serviceSnapshot = { ...snapshot };
+      if (file.workshopEstimate && snapshot.pricingMethod === 'percentage') {
+        file.workshopEstimate = { ...file.workshopEstimate, supervisionFeePercent: Number(snapshot.value) };
+      }
+    }
+    if (addendum.newStartDate) file.startDate = addendum.newStartDate;
+    if (addendum.newEndDate !== undefined) file.endDate = addendum.newEndDate;
+  } else {
+    file.area_m2 = addendum.newArea;
+    if (file.coveredAreaM2 !== undefined) file.coveredAreaM2 = addendum.newArea;
+    if (file.kind !== 'workshop') {
+      const fixed = file.pricingMode === 'fixed';
+      file.price_per_m2 = addendum.newPricePerM2;
+      applyOfficeFee(
+        file,
+        computeOfficeFee(file, {
+          area_m2: addendum.newArea,
+          price_per_m2: addendum.newPricePerM2,
+          fixedFee: fixed ? addendum.newFixedFee : undefined,
+        })
+      );
+    }
+  }
+  file.updatedAt = new Date().toISOString();
+}
 
 export function registerFilesRoutes(app: Express): void {
   // Architects only reach files assigned to them (applies to /api/files/:id and every sub-route)
@@ -153,6 +201,21 @@ export function registerFilesRoutes(app: Express): void {
       endDate,
     } = req.body;
 
+    // Validate references up front; new client/property records are only saved once the file is accepted
+    if (kind !== 'office' && kind !== 'workshop') {
+      return res.status(400).json({ error: 'نوع الملف غير صالح' });
+    }
+    if (clientId && !data.clients.some((c) => c.id === clientId)) {
+      return res.status(400).json({ error: 'الزبون المحدد غير موجود' });
+    }
+    if (propertyId) {
+      const property = data.properties.find((p) => p.id === propertyId);
+      if (!property || !clientId || property.clientId !== clientId) {
+        return res.status(400).json({ error: 'العقار المحدد غير موجود أو لا يخص هذا الزبون' });
+      }
+    }
+    const newRecords: Array<() => void> = [];
+
     let resolvedClientId = clientId;
     if (!resolvedClientId) {
       if (!clientName || !clientPhone) {
@@ -180,7 +243,7 @@ export function registerFilesRoutes(app: Express): void {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
-      data.clients.unshift(newClient);
+      newRecords.push(() => data.clients.unshift(newClient));
       resolvedClientId = newClient.id;
     }
 
@@ -207,7 +270,7 @@ export function registerFilesRoutes(app: Express): void {
         area_m2: numLandArea > 0 ? numLandArea : numArea,
         createdAt: new Date().toISOString(),
       };
-      data.properties.push(newProp);
+      newRecords.push(() => data.properties.push(newProp));
       resolvedPropId = newProp.id;
     }
 
@@ -461,6 +524,7 @@ export function registerFilesRoutes(app: Express): void {
       updatedAt: new Date().toISOString(),
     };
 
+    newRecords.forEach((save) => save());
     data.files.unshift(newFile);
 
     // Seed default tasks from selected service template if present
@@ -548,7 +612,7 @@ export function registerFilesRoutes(app: Express): void {
       const monthCountingMethod = data.settings.monthCountingMethod || 'started_month';
 
       const fileFundEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
-      const fundSummary = computeFundSummary(fileFundEntries, { file });
+      const fundSummary = computeFundSummary(fileFundEntries, { file, monthCountingMethod: data.settings.monthCountingMethod });
       const actualExpenses = fundSummary.constructionExpenses;
       const contractValue =
         file.workshopEstimate?.estimatedConstructionCost || file.contractValue || file.estimatedBudget?.result || 0;
@@ -561,7 +625,7 @@ export function registerFilesRoutes(app: Express): void {
       if (method === 'monthly') {
         monthsCount = calculateWorkshopMonths(
           startDate,
-          endDate || getAlgeriaTodayIso(),
+          followUpAccrualEndDate(file),
           monthCountingMethod
         );
         followUpFee = monthsCount * monthlyAmt;
@@ -649,7 +713,7 @@ export function registerFilesRoutes(app: Express): void {
       const monthCountingMethod = data.settings.monthCountingMethod || 'started_month';
 
       const fileFundEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
-      const fundSummary = computeFundSummary(fileFundEntries, { file });
+      const fundSummary = computeFundSummary(fileFundEntries, { file, monthCountingMethod: data.settings.monthCountingMethod });
       const actualExpenses = fundSummary.constructionExpenses;
       const contractValue = file.contractValue || file.estimatedBudget?.result || 0;
       const ownerFundsReceived = fundSummary.totalDeposits;
@@ -661,7 +725,7 @@ export function registerFilesRoutes(app: Express): void {
       if (method === 'monthly') {
         currentMonthsCount = calculateWorkshopMonths(
           startDate,
-          endDate || getAlgeriaTodayIso(),
+          followUpAccrualEndDate(file),
           monthCountingMethod
         );
         currentFollowUpFee = currentMonthsCount * monthlyAmt;
@@ -832,6 +896,7 @@ export function registerFilesRoutes(app: Express): void {
       req.body.pricePerM2 !== undefined ||
       req.body.agreedFee !== undefined ||
       req.body.lumpSumFee !== undefined ||
+      req.body.fixedFee !== undefined ||
       req.body.fee_total !== undefined ||
       pricingMode !== undefined ||
       discountType !== undefined ||
@@ -871,6 +936,34 @@ export function registerFilesRoutes(app: Express): void {
       return res.status(403).json({
         error: 'تعديل التسعير أو الضريبة أو التخفيض أو إعدادات الحساب المالي مقتصر على مسير المكتب والمالية',
       });
+    }
+
+    // Closed / dispute-frozen files cannot have their financial terms rewritten
+    const frozenTerms = lockedFileError(file);
+    if (frozenTerms) {
+      const financialKeys = [
+        'price_per_m2', 'area_m2', 'coveredAreaM2', 'fixedFee', 'pricingMode', 'discountType', 'discountValue',
+        'taxEnabled', 'taxRate', 'serviceSnapshot', 'contractValue', 'estimatedBudget', 'workshopEstimate',
+        'officeFeeSetup', 'officeAccountEnabled', 'projectFundEnabled', 'fundEnabled', 'quoteStatus',
+      ];
+      const current = file as unknown as Record<string, unknown>;
+      const changes = financialKeys.some((key) => {
+        const value = req.body[key];
+        if (value === undefined) return false;
+        const before = key === 'fixedFee' ? fixedGrossFee(file) : current[key];
+        return JSON.stringify(value) !== JSON.stringify(before);
+      });
+      if (changes) return res.status(400).json({ error: frozenTerms });
+    }
+
+    const nextQuoteStatus = req.body.quoteStatus;
+    if (nextQuoteStatus !== undefined && nextQuoteStatus !== file.quoteStatus) {
+      if (!['draft', 'accepted', 'rejected'].includes(nextQuoteStatus)) {
+        return res.status(400).json({ error: 'حالة المقايسة غير صالحة' });
+      }
+      if (file.quoteStatus === 'accepted' && userRole !== 'manager') {
+        return res.status(403).json({ error: 'التراجع عن قبول الزبون للمقايسة مقتصر على مسير المكتب' });
+      }
     }
 
     // M1: only known statuses are accepted, and a brand-new file cannot jump straight to review/delivery
@@ -939,8 +1032,29 @@ export function registerFilesRoutes(app: Express): void {
         'other',
       ];
 
+      const openFundBalances: string[] = [];
+      if (isProjectFundEnabled(file)) {
+        const x = computeFundSummary(
+          (data.fundEntries || []).filter((e) => e.fileId === file.id),
+          { file, monthCountingMethod: data.settings.monthCountingMethod }
+        );
+        if (ownerRefundable(x) > 0) openFundBalances.push(`فائض للمالك لم يُرجع: ${formatMoneyLTR(ownerRefundable(x))}`);
+        if ((x.totalRemainingPayables || 0) > 0)
+          openFundBalances.push(`ديون موردين غير مسددة: ${formatMoneyLTR(x.totalRemainingPayables || 0)}`);
+        if (x.deferredOfficeFee > 0)
+          openFundBalances.push(`أتعاب مكتب مستحقة لم تُسحب: ${formatMoneyLTR(x.deferredOfficeFee)}`);
+        if (x.actualCashInFund < 0) openFundBalances.push(`عجز في الصندوق: ${formatMoneyLTR(-x.actualCashInFund)}`);
+      }
+      const fundAcknowledged = userRole === 'manager' && req.body.acknowledgeFundBalances === true;
+      const fundBlock = () => ({
+        error: `صندوق الورشة غير مصفّى: ${openFundBalances.join(' · ')}`,
+        reasons: openFundBalances,
+        code: 'FUND_BALANCES_OPEN',
+      });
+
       if (closeReason && cancellationReasons.includes(closeReason)) {
         // Cancellation / Archive Without Execution: bypass tasks & quality gates
+        if (openFundBalances.length > 0 && !fundAcknowledged) return res.status(400).json(fundBlock());
         let settlementLog = '';
         if (balance.totalPaid > 0 && balance.remainingBalance > 0) {
           if (settleOfficeFeeToPaid === true) {
@@ -951,9 +1065,15 @@ export function registerFilesRoutes(app: Express): void {
             }
             const previousFee = file.fee_total ?? 0;
             const settledFee = balance.totalPaid;
+            const vatRate = file.taxEnabled ? Number(file.taxRate ?? 19) : 0;
+            const settledHt = roundHalfUp(settledFee / (1 + vatRate / 100));
             file.fee_total = settledFee;
-            file.fee_ht = settledFee;
-            file.tax_amount = 0;
+            file.fee_ht = settledHt;
+            file.tax_amount = settledFee - settledHt;
+            file.grossAmountHt = settledHt;
+            file.discountType = 'none';
+            file.discountValue = 0;
+            file.discountAmountHt = 0;
             settlementLog = ` · تسوية الأتعاب: ${formatMoneyLTR(previousFee)} → ${formatMoneyLTR(settledFee)}`;
           } else {
             return res.status(400).json({
@@ -980,6 +1100,8 @@ export function registerFilesRoutes(app: Express): void {
           'إلغاء وأرشفة الملف',
           req.user?.displayName || 'المستخدم',
           `تم إلغاء الملف ${file.code} (${getCloseReasonLabel(closeReason)})${settlementLog}${
+            openFundBalances.length > 0 ? ` · أرصدة صندوق مفتوحة: ${openFundBalances.join('، ')}` : ''
+          }${
             file.closeNote ? ` · ملاحظة: ${file.closeNote}` : ''
           }`
         );
@@ -990,7 +1112,7 @@ export function registerFilesRoutes(app: Express): void {
 
         if (isProjectFundEnabled(file)) {
           const fileFundEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
-          const fSummary = computeFundSummary(fileFundEntries, { file });
+          const fSummary = computeFundSummary(fileFundEntries, { file, monthCountingMethod: data.settings.monthCountingMethod });
           if (fSummary.actualCashInFund < 0) {
             reasons.push('صندوق الورشة يحتوي على عجز مالي يجب تسويته قبل الإغلاق');
           }
@@ -1001,6 +1123,10 @@ export function registerFilesRoutes(app: Express): void {
             error: 'لا يمكن إغلاق الملف قبل تسوية الالتزامات المالية والتقنية!',
             reasons,
           });
+        }
+        if (openFundBalances.length > 0 && !fundAcknowledged) return res.status(400).json(fundBlock());
+        if (openFundBalances.length > 0) {
+          db.logAudit('file', file.id, 'إغلاق مع أرصدة صندوق مفتوحة', req.user!.displayName, openFundBalances.join(' · '));
         }
         file.closeReason = 'completed';
         file.closeNote = closeNote ? String(closeNote).trim() || undefined : undefined;
@@ -1013,13 +1139,32 @@ export function registerFilesRoutes(app: Express): void {
     const incomingCoveredArea =
       coveredAreaM2 !== undefined ? Number(coveredAreaM2) : area_m2 !== undefined ? Number(area_m2) : undefined;
     const currentCoveredArea = getEffectiveCoveredAreaM2(file);
+    const areaChanged = incomingCoveredArea !== undefined && incomingCoveredArea !== currentCoveredArea;
+    const priceChanged = price_per_m2 !== undefined && Number(price_per_m2) !== (file.price_per_m2 ?? 0);
+    const modeChanged = file.kind !== 'workshop' && pricingMode !== undefined && pricingMode !== file.pricingMode;
+    if (modeChanged && pricingMode !== 'per_m2' && pricingMode !== 'fixed') {
+      return res.status(400).json({ error: 'طريقة التسعير غير صالحة' });
+    }
+    // A fixed file may also receive its new lump sum through price_per_m2 (older clients)
+    const targetMode = modeChanged ? pricingMode : file.pricingMode;
+    const rawFixed =
+      targetMode === 'fixed'
+        ? (req.body.fixedFee ?? (priceChanged && Number(price_per_m2) > 0 ? price_per_m2 : undefined))
+        : undefined;
+    const incomingFixedFee = rawFixed !== undefined && rawFixed !== '' ? Number(rawFixed) : undefined;
+    if (incomingFixedFee !== undefined && !(incomingFixedFee >= 0)) {
+      return res.status(400).json({ error: 'مبلغ الأتعاب الجزافية غير صالح' });
+    }
+    const fixedFeeChanged = incomingFixedFee !== undefined && incomingFixedFee !== fixedGrossFee(file);
+    if (modeChanged && pricingMode === 'fixed' && incomingFixedFee === undefined) {
+      return res.status(400).json({ error: 'أدخل مبلغ الأتعاب الجزافية عند التحويل إلى السعر الجزافي' });
+    }
+    if (modeChanged && pricingMode === 'per_m2' && !(Number(price_per_m2) > 0)) {
+      return res.status(400).json({ error: 'أدخل سعر المتر عند التحويل إلى التسعير بالمتر' });
+    }
 
     // RULE 2: After quote is accepted, modifying area or price or service pricing method requires an ADDENDUM
-    if (
-      file.quoteStatus === 'accepted' &&
-      ((incomingCoveredArea !== undefined && incomingCoveredArea !== currentCoveredArea) ||
-        (price_per_m2 !== undefined && Number(price_per_m2) !== file.price_per_m2))
-    ) {
+    if (file.quoteStatus === 'accepted' && (areaChanged || priceChanged || fixedFeeChanged || modeChanged)) {
       return res.status(400).json({
         error: 'لا يمكن تعديل المساحة أو السعر مباشرة بعد قبول الزبون للمقايسة. يجب إنشاء ملحق أتعاب (Avenant).',
         requiresAddendum: true,
@@ -1152,50 +1297,42 @@ export function registerFilesRoutes(app: Express): void {
     }
 
     // RULE 2 (before quote acceptance): Edits to financial terms require a reason and are logged
-    if (
-      file.quoteStatus !== 'accepted' &&
-      ((incomingCoveredArea !== undefined && incomingCoveredArea !== currentCoveredArea) ||
-        (price_per_m2 !== undefined && Number(price_per_m2) !== file.price_per_m2))
-    ) {
+    if (file.quoteStatus !== 'accepted' && (areaChanged || priceChanged || fixedFeeChanged || modeChanged)) {
       if (!editReason || editReason.trim().length === 0) {
         return res.status(400).json({ error: 'سبب تعديل المساحة أو السعر مطلوب للتدقيق والأرشفة' });
       }
       const oldFee = file.fee_total;
       const newArea = incomingCoveredArea !== undefined ? incomingCoveredArea : currentCoveredArea;
-      const newPrice = price_per_m2 !== undefined ? Number(price_per_m2) : (file.price_per_m2 ?? 0);
-      const baseHT =
-        file.kind === 'workshop' ? null : calculateFeeTotal(newArea, newPrice, pricingMode || file.pricingMode);
-
-      const nextTaxEnabled = taxEnabled !== undefined ? Boolean(taxEnabled) : Boolean(file.taxEnabled);
-      const nextTaxRate =
-        taxRate !== undefined ? Number(taxRate) : (file.taxRate ?? data.settings.defaultTaxRate ?? 19);
-      const nextTaxLabel =
-        (taxLabel !== undefined ? String(taxLabel).trim() : file.taxLabel) || data.settings.taxLabel || 'TVA';
-      const taxRes =
-        file.kind === 'workshop'
-          ? null
-          : calculateTaxBreakdown(baseHT, { taxEnabled: nextTaxEnabled, taxRate: nextTaxRate, taxLabel: nextTaxLabel });
-      const newFee = taxRes ? taxRes.amountTTC : null;
 
       file.area_m2 = newArea;
       if (coveredAreaM2 !== undefined) file.coveredAreaM2 = newArea;
       if (landAreaM2 !== undefined) file.landAreaM2 = Number(landAreaM2) || 0;
-      file.price_per_m2 = file.kind === 'workshop' ? undefined : newPrice;
-      if (taxRes) {
-        file.fee_ht = taxRes.amountHT;
-        file.taxEnabled = taxRes.taxEnabled;
-        file.taxRate = taxRes.taxRate;
-        file.taxLabel = taxRes.taxLabel;
-        file.tax_amount = taxRes.taxAmount;
+
+      if (file.kind === 'workshop') {
+        file.price_per_m2 = undefined;
+        file.fee_total = null;
+      } else {
+        if (modeChanged) file.pricingMode = pricingMode;
+        const fixed = file.pricingMode === 'fixed';
+        file.price_per_m2 =
+          price_per_m2 !== undefined ? Number(price_per_m2) : modeChanged && fixed ? 0 : (file.price_per_m2 ?? 0);
+        file.taxEnabled = taxEnabled !== undefined ? Boolean(taxEnabled) : Boolean(file.taxEnabled);
+        file.taxRate = file.taxEnabled
+          ? taxRate !== undefined
+            ? Number(taxRate)
+            : (file.taxRate || data.settings.defaultTaxRate || 19)
+          : 0;
+        file.taxLabel =
+          (taxLabel !== undefined ? String(taxLabel).trim() : file.taxLabel) || data.settings.taxLabel || 'TVA';
+        applyOfficeFee(file, computeOfficeFee(file, { fixedFee: fixed ? incomingFixedFee : undefined }));
       }
-      file.fee_total = newFee;
 
       db.logAudit(
         'file',
         file.id,
         'تعديل المساحة/السعر قبل الاعتماد',
         req.user?.displayName || 'المستخدم',
-        `تعديل الأتعاب من ${formatMoneyLTR(oldFee ?? 0)} إلى ${formatMoneyLTR(newFee ?? 0)}. السبب: ${editReason}`
+        `تعديل الأتعاب من ${formatMoneyLTR(oldFee ?? 0)} إلى ${formatMoneyLTR(file.fee_total ?? 0)}. السبب: ${editReason}`
       );
     } else if (file.quoteStatus !== 'accepted' && hasTaxChange) {
       const oldFee = file.fee_total ?? 0;
@@ -1387,6 +1524,11 @@ export function registerFilesRoutes(app: Express): void {
             });
             file.area_m2 = setupArea;
             file.price_per_m2 = setupMode === 'fixed' ? 0 : setupVal;
+            file.pricingMode = setupMode;
+            file.grossAmountHt = baseHT;
+            file.discountType = 'none';
+            file.discountValue = 0;
+            file.discountAmountHt = 0;
             file.fee_ht = taxRes.amountHT;
             file.tax_amount = taxRes.taxAmount;
             file.fee_total = taxRes.amountTTC;
@@ -1575,7 +1717,7 @@ export function registerFilesRoutes(app: Express): void {
       let workshopDeferredFeeSnapshot: number | undefined;
       if (isProjectFundEnabled(file)) {
         const fileFundEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
-        const fSummary = computeFundSummary(fileFundEntries, { file });
+        const fSummary = computeFundSummary(fileFundEntries, { file, monthCountingMethod: data.settings.monthCountingMethod });
         workshopCashBalanceSnapshot = fSummary.actualCashInFund;
         workshopDeferredFeeSnapshot = fSummary.deferredOfficeFee;
       }
@@ -1747,10 +1889,32 @@ export function registerFilesRoutes(app: Express): void {
         return res.status(400).json({ error: 'نسبة أتعاب المتابعة يجب أن تكون بين 0 و 100%' });
       }
 
-      const resolvedBasis: PercentageBasis = 'actual_expenses';
+      const lockedEstimate = lockedFileError(file);
+      if (lockedEstimate) return res.status(400).json({ error: lockedEstimate });
+
+      // The editor changes the estimate and the rate; it never silently changes what the rate applies to
+      const resolvedBasis: PercentageBasis =
+        (file.kind === 'workshop' ? file.serviceSnapshot?.percentageBasis : undefined) || 'actual_expenses';
 
       const oldCost =
         file.workshopEstimate?.estimatedConstructionCost ?? file.contractValue ?? file.estimatedBudget?.result ?? 0;
+
+      const isMonthly = file.kind === 'workshop' && file.serviceSnapshot?.pricingMethod === 'monthly';
+      const oldPct = getFileSupervisionRatePercent(file);
+      const rateChanged = !isMonthly && resolvedPct !== oldPct;
+      const affectsFee = rateChanged || (!isMonthly && resolvedBasis === 'contract_value' && resolvedCost !== oldCost);
+      const needsAddendum = affectsFee && file.kind === 'workshop' && file.quoteStatus === 'accepted';
+      if (affectsFee && file.kind === 'workshop' && req.user?.role !== 'manager' && req.user?.role !== 'finance') {
+        return res.status(403).json({ error: 'تغيير أتعاب المتابعة مقتصر على مسير المكتب والمالية' });
+      }
+      if (needsAddendum && req.user?.role !== 'manager') {
+        return res.status(403).json({ error: 'بعد قبول الزبون لا يغيّر أتعاب المتابعة إلا مسير المكتب (بملحق)' });
+      }
+      if (needsAddendum && !String(reason || '').trim()) {
+        return res.status(400).json({ error: 'اذكر سبب التعديل: سيُسجَّل كملحق تعديلي لأن الزبون قبل المقايسة' });
+      }
+      const previousSnapshot = file.serviceSnapshot ? { ...file.serviceSnapshot } : undefined;
+      const previousContractValue = file.contractValue;
 
       const budgetSnapshot = {
         mode: mode === 'per_m2' ? ('per_m2' as const) : ('manual' as const),
@@ -1786,6 +1950,29 @@ export function registerFilesRoutes(app: Express): void {
         };
       }
 
+      if (needsAddendum) {
+        data.addenda.push({
+          id: `add-${crypto.randomUUID()}`,
+          fileId: file.id,
+          date: new Date().toISOString(),
+          type: rateChanged ? 'method_change' : 'budget_change',
+          previousArea: file.area_m2,
+          newArea: file.area_m2,
+          previousPricePerM2: 0,
+          newPricePerM2: 0,
+          previousFeeTotal: 0,
+          newFeeTotal: 0,
+          previousServiceSnapshot: previousSnapshot,
+          newServiceSnapshot: file.serviceSnapshot ? { ...file.serviceSnapshot } : undefined,
+          previousContractValue,
+          newContractValue: resolvedCost,
+          reason: String(reason).trim(),
+          requestedBy: req.user!.displayName,
+          status: 'approved',
+          approvedBy: req.user!.displayName,
+        });
+      }
+
       file.updatedAt = new Date().toISOString();
       db.save();
 
@@ -1814,6 +2001,8 @@ export function registerFilesRoutes(app: Express): void {
     const data = db.get();
     const file = data.files.find((f) => f.id === req.params.id);
     if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
+    const lockedAddendum = lockedFileError(file);
+    if (lockedAddendum) return res.status(400).json({ error: lockedAddendum });
 
     const {
       newArea,
@@ -1838,24 +2027,32 @@ export function registerFilesRoutes(app: Express): void {
     const prevFee = file.fee_total ?? 0;
 
     const targetArea = newArea !== undefined ? Number(newArea) : prevArea;
+    const isFixed = file.kind !== 'workshop' && file.pricingMode === 'fixed';
     const targetPrice = newPricePerM2 !== undefined ? Number(newPricePerM2) : prevPrice;
-    const newFeeHT = file.kind === 'workshop' ? 0 : calculateFeeTotal(targetArea, targetPrice, file.pricingMode);
-    const addendumTax =
+    // A fixed fee only changes when a new lump sum is given (newFixedFee, or a positive price from older clients)
+    const rawNewFixed = isFixed
+      ? (req.body.newFixedFee ??
+        (Number(newPricePerM2) > 0 && Number(newPricePerM2) !== prevPrice ? newPricePerM2 : undefined))
+      : undefined;
+    const newFixedFee = rawNewFixed !== undefined && rawNewFixed !== '' ? Number(rawNewFixed) : undefined;
+    if (!(targetArea >= 0) || !(targetPrice >= 0) || (newFixedFee !== undefined && !(newFixedFee >= 0))) {
+      return res.status(400).json({ error: 'المساحة أو السعر في الملحق غير صالح' });
+    }
+    if (
+      isMethodChange &&
+      file.kind === 'workshop' &&
+      newServiceSnapshot &&
+      (!['percentage', 'monthly'].includes(newServiceSnapshot.pricingMethod) || !(Number(newServiceSnapshot.value) >= 0))
+    ) {
+      return res.status(400).json({ error: 'طريقة متابعة الورشة في الملحق غير صالحة' });
+    }
+    const newFee =
       file.kind === 'workshop'
-        ? {
-            taxEnabled: Boolean(file.taxEnabled),
-            taxRate: file.taxRate ?? 0,
-            taxLabel: file.taxLabel || 'TVA',
-            amountHT: 0,
-            taxAmount: 0,
-            amountTTC: 0,
-          }
-        : calculateTaxBreakdown(newFeeHT, {
-            taxEnabled: file.taxEnabled,
-            taxRate: file.taxRate,
-            taxLabel: file.taxLabel,
-          });
-    const newFee = addendumTax.amountTTC;
+        ? 0
+        : isBudgetChange || isMethodChange
+          ? prevFee
+          : computeOfficeFee(file, { area_m2: targetArea, price_per_m2: targetPrice, fixedFee: newFixedFee }).tax
+              .amountTTC;
 
     // Preserve originalServiceSnapshot if not already preserved
     if (!file.originalServiceSnapshot && file.serviceSnapshot) {
@@ -1876,14 +2073,18 @@ export function registerFilesRoutes(app: Express): void {
       previousServiceSnapshot: file.serviceSnapshot ? { ...file.serviceSnapshot } : undefined,
       newServiceSnapshot: newServiceSnapshot ? { ...newServiceSnapshot } : file.serviceSnapshot,
       previousContractValue: file.contractValue,
-      newContractValue:
-        newContractValue !== undefined
+      newContractValue: !isBudgetChange
+        ? undefined
+        : newContractValue !== undefined
           ? Number(newContractValue)
           : newEstimatedBudget?.result
             ? Number(newEstimatedBudget.result)
-            : file.contractValue,
+            : undefined,
       previousEstimatedBudget: file.estimatedBudget ? { ...file.estimatedBudget } : undefined,
-      newEstimatedBudget: newEstimatedBudget ? { ...newEstimatedBudget } : file.estimatedBudget,
+      newEstimatedBudget: isBudgetChange && newEstimatedBudget ? { ...newEstimatedBudget } : undefined,
+      ...(newFixedFee !== undefined ? { newFixedFee } : {}),
+      ...(newStartDate ? { newStartDate } : {}),
+      ...(newEndDate !== undefined ? { newEndDate } : {}),
       reason: reason.trim(),
       requestedBy: req.user?.displayName || 'المستخدم',
       status: req.user?.role === 'manager' ? 'approved' : 'pending',
@@ -1893,29 +2094,7 @@ export function registerFilesRoutes(app: Express): void {
     data.addenda.push(addendum);
 
     // If created by manager, apply directly
-    if (addendum.status === 'approved') {
-      if (isBudgetChange) {
-        const budgetResult =
-          newEstimatedBudget?.result !== undefined
-            ? Number(newEstimatedBudget.result)
-            : newContractValue !== undefined
-              ? Number(newContractValue)
-              : undefined;
-        if (budgetResult !== undefined) file.contractValue = budgetResult;
-        if (newEstimatedBudget !== undefined) file.estimatedBudget = newEstimatedBudget;
-      } else if (isMethodChange && newServiceSnapshot) {
-        file.serviceSnapshot = { ...newServiceSnapshot };
-        if (newStartDate) file.startDate = newStartDate;
-        if (newEndDate !== undefined) file.endDate = newEndDate;
-      } else {
-        file.area_m2 = targetArea;
-        file.price_per_m2 = targetPrice;
-        file.fee_ht = newFeeHT;
-        file.tax_amount = addendumTax.taxAmount;
-        file.fee_total = newFee;
-      }
-      file.updatedAt = new Date().toISOString();
-    }
+    if (addendum.status === 'approved') applyAddendum(file, addendum);
 
     db.save();
     db.logAudit(
@@ -1946,8 +2125,11 @@ export function registerFilesRoutes(app: Express): void {
       const file = data.files.find((f) => f.id === req.params.id);
       const addendum = data.addenda.find((a) => a.id === req.params.addendumId);
 
-      if (!file || !addendum) {
+      if (!file || !addendum || addendum.fileId !== file.id) {
         return res.status(404).json({ error: 'الملف أو الملحق غير موجود' });
+      }
+      if (addendum.status !== 'pending') {
+        return res.status(409).json({ error: 'هذا الملحق مُعالج مسبقاً' });
       }
 
       const { status } = req.body;
@@ -1955,46 +2137,14 @@ export function registerFilesRoutes(app: Express): void {
         return res.status(400).json({ error: 'حالة غير صالحة' });
       }
 
+      if (status === 'approved') {
+        const locked = lockedFileError(file);
+        if (locked) return res.status(400).json({ error: locked });
+      }
+
       addendum.status = status;
       addendum.approvedBy = req.user?.displayName;
-
-      if (status === 'approved') {
-        if (
-          addendum.type === 'budget_change' ||
-          addendum.newContractValue !== undefined ||
-          addendum.newEstimatedBudget !== undefined
-        ) {
-          const budgetResult =
-            addendum.newEstimatedBudget?.result !== undefined
-              ? Number(addendum.newEstimatedBudget.result)
-              : addendum.newContractValue !== undefined
-                ? Number(addendum.newContractValue)
-                : undefined;
-          if (budgetResult !== undefined) file.contractValue = budgetResult;
-          if (addendum.newEstimatedBudget !== undefined) file.estimatedBudget = addendum.newEstimatedBudget;
-        } else if (addendum.type === 'method_change' && addendum.newServiceSnapshot) {
-          if (!file.originalServiceSnapshot && file.serviceSnapshot) {
-            file.originalServiceSnapshot = { ...file.serviceSnapshot };
-          }
-          file.serviceSnapshot = { ...addendum.newServiceSnapshot };
-        } else {
-          file.area_m2 = addendum.newArea;
-          file.price_per_m2 = addendum.newPricePerM2;
-          const approvedHT =
-            file.kind === 'workshop'
-              ? 0
-              : calculateFeeTotal(addendum.newArea, addendum.newPricePerM2, file.pricingMode);
-          const approvedTax = calculateTaxBreakdown(approvedHT, {
-            taxEnabled: file.taxEnabled,
-            taxRate: file.taxRate,
-            taxLabel: file.taxLabel,
-          });
-          file.fee_ht = approvedHT;
-          file.tax_amount = approvedTax.taxAmount;
-          file.fee_total = file.taxEnabled ? approvedTax.amountTTC : addendum.newFeeTotal;
-        }
-        file.updatedAt = new Date().toISOString();
-      }
+      if (status === 'approved') applyAddendum(file, addendum);
 
       db.save();
       db.logAudit(

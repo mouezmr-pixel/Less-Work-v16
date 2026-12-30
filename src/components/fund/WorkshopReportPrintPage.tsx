@@ -101,7 +101,9 @@ export const WorkshopReportPrintPage: React.FC<WorkshopReportPrintPageProps> = (
     0;
 
   const feeRateLabel =
-    file.kind === 'office' && file.workshopEstimate?.supervisionFeePercent !== undefined
+    file.kind === 'workshop' && file.serviceSnapshot?.pricingMethod === 'monthly'
+      ? 'Mensuel / شهري'
+      : file.kind === 'office' && file.workshopEstimate?.supervisionFeePercent !== undefined
       ? `${file.workshopEstimate.supervisionFeePercent}%`
       : file.serviceSnapshot?.pricingMethod === 'percentage'
       ? `${file.serviceSnapshot.value}%`

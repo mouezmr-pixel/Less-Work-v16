@@ -11,6 +11,7 @@ import { Dialog } from '../ui/Dialog.tsx';
 import { Field, Input, Textarea } from '../ui/Field.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
+import { fixedGrossFee } from '../../utils/officeFee.ts';
 
 interface FileAddendaSectionProps {
   file: FileItem;
@@ -35,18 +36,21 @@ export const FileAddendaSection: React.FC<FileAddendaSectionProps> = ({
   const isFr = lang === 'fr';
   const toast = useToast();
   const isViewer = currentUser?.role === 'viewer';
+  // A fixed-price file is amended by a new lump sum, not by a price per m²
+  const isFixed = file.kind !== 'workshop' && file.pricingMode === 'fixed';
+  const currentPrice = isFixed ? fixedGrossFee(file) : (file.price_per_m2 ?? 0);
   const [addendumNewArea, setAddendumNewArea] = useState(String(file.area_m2 ?? 0));
-  const [addendumNewPrice, setAddendumNewPrice] = useState(String(file.price_per_m2 ?? 0));
+  const [addendumNewPrice, setAddendumNewPrice] = useState(String(currentPrice));
   const [addendumReason, setAddendumReason] = useState('');
   const [addendumReasonError, setAddendumReasonError] = useState('');
   const [isCreatingAddendum, setIsCreatingAddendum] = useState(false);
 
   useEffect(() => {
     setAddendumNewArea(String(file.area_m2 ?? 0));
-    setAddendumNewPrice(String(file.price_per_m2 ?? 0));
+    setAddendumNewPrice(String(currentPrice));
     setAddendumReason('');
     setAddendumReasonError('');
-  }, [file.id, file.area_m2, file.price_per_m2, isOpenModal]);
+  }, [file.id, file.area_m2, currentPrice, isOpenModal]);
 
   const handleCreateAddendum = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,7 +65,7 @@ export const FileAddendaSection: React.FC<FileAddendaSectionProps> = ({
     try {
       await api.createAddendum(file.id, {
         newArea: Number(addendumNewArea),
-        newPricePerM2: Number(addendumNewPrice),
+        ...(isFixed ? { newFixedFee: Number(addendumNewPrice) } : { newPricePerM2: Number(addendumNewPrice) }),
         reason: addendumReason.trim(),
       });
       toast.success(t.fileDetail.toastAddendumCreated);
@@ -202,7 +206,14 @@ export const FileAddendaSection: React.FC<FileAddendaSectionProps> = ({
                 dir="ltr"
               />
             </Field>
-            <Field label={t.fileDetail.addendumNewPriceM2Label} htmlFor="addendum-price">
+            <Field
+              label={
+                isFixed
+                  ? isFr ? 'Nouveau forfait avant remise (DA)' : 'الأتعاب الجزافية الجديدة قبل التخفيض (دج)'
+                  : t.fileDetail.addendumNewPriceM2Label
+              }
+              htmlFor="addendum-price"
+            >
               <Input
                 id="addendum-price"
                 type="number"

@@ -126,6 +126,7 @@ async function apiRequest<T>(endpoint: string, options: RequestInit = {}, attemp
     const error: any = new Error(data.error || fallbackMessage);
     error.status = res.status;
     error.code = data.code;
+    error.reasons = data.reasons;
     error.retryAfterSeconds = data.retryAfterSeconds;
     error.retryAfterMinutes = data.retryAfterMinutes;
     throw error;
@@ -472,7 +473,7 @@ export const api = {
   },
 
   // Addenda
-  async createAddendum(fileId: string, payload: { newArea?: number; newPricePerM2?: number; reason: string }): Promise<Addendum> {
+  async createAddendum(fileId: string, payload: { newArea?: number; newPricePerM2?: number; newFixedFee?: number; reason: string }): Promise<Addendum> {
     return apiRequest(`/api/files/${fileId}/addenda`, {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -954,10 +955,10 @@ export const api = {
       body: JSON.stringify(body),
     });
   },
-  async reverseFundEntry(entryId: string, reversalReason: string): Promise<FundEntry> {
+  async reverseFundEntry(entryId: string, reversalReason: string, confirmDeficit?: boolean): Promise<FundEntry> {
     return apiRequest(`/api/fund/${entryId}/reverse`, {
       method: 'POST',
-      body: JSON.stringify({ reversalReason }),
+      body: JSON.stringify({ reversalReason, confirmDeficit }),
     });
   },
   async correctFundEntry(
@@ -977,6 +978,7 @@ export const api = {
       workerId?: string;
       receiptPhotoUrl?: string;
       reason?: string;
+      confirmDeficit?: boolean;
     }
   ): Promise<{ reversed: FundEntry; reversal: FundEntry; corrected: FundEntry }> {
     return apiRequest(`/api/files/${fileId}/fund/entries/${entryId}/correct`, {

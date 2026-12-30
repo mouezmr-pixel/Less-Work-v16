@@ -13,6 +13,7 @@ import { toMinorUnits, isValidIsoDate, getAlgeriaTodayIso } from '../../utils/mo
 import { Worker, FundEntry, WorkerTrade } from '../../types/index.ts';
 import {
   computeFundSummary,
+  resolveFundEntries,
   calculateDepositSplit,
   getNextVoucherNo,
   getAllFileChapters,
@@ -25,6 +26,7 @@ import {
 } from '../../utils/fund.ts';
 import { formatMoneyLTR } from '../../utils/format.ts';
 import { AuthenticatedRequest, authMiddleware, requireRoles, readIdempotencyKey, confirmDurable } from './shared.ts';
+import { fundChangeError, depositLeavesDeficit, ownerRefundable, lockedFileError } from '../fundGuards.ts';
 
 /** Stores a receipt image (validated data URL) in the blob store and returns its key and MIME type. */
 async function storeReceiptPhoto(entryId: string, dataUrl: string): Promise<{ key: string; mime: string }> {
@@ -52,7 +54,7 @@ function isValidReceiptPhoto(v: unknown): boolean {
 
 // The office may only take fees already earned and not yet withdrawn, and never more than the cash in the fund.
 function withdrawalError(entries: FundEntry[], file: any, amount: number): string | null {
-  const x = computeFundSummary(entries, { file });
+  const x = computeFundSummary(entries, { file, monthCountingMethod: db.get().settings.monthCountingMethod });
   const max = Math.max(0, Math.min(x.accruedOfficeFee - x.withdrawnOfficeFee, x.actualCashInFund));
   return amount > max ? `المبلغ يتجاوز المتاح للسحب: ${formatMoneyLTR(max)}` : null;
 }
@@ -75,7 +77,7 @@ export function registerFundRoutes(app: Express): void {
 
       data.fundEntries = data.fundEntries || [];
       const entries = data.fundEntries.filter((e) => e.fileId === file.id);
-      const summary = computeFundSummary(entries, { file });
+      const summary = computeFundSummary(entries, { file, monthCountingMethod: db.get().settings.monthCountingMethod });
       const chapters = getAllFileChapters(file.fundChapters, data.settings.defaultWorkshopChapters, { entries });
       const chaptersAnalytics = computeChapterAnalytics(
         entries,
@@ -83,7 +85,7 @@ export function registerFundRoutes(app: Express): void {
         data.settings.defaultWorkshopChapters
       );
 
-      res.json({ entries: entries.map(presentFundEntry), summary, chapters, chaptersAnalytics });
+      res.json({ entries: resolveFundEntries(entries).map(presentFundEntry), summary, chapters, chaptersAnalytics });
     }
   );
 
@@ -230,10 +232,10 @@ export function registerFundRoutes(app: Express): void {
       }
 
       const fileEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
-      const summaryBefore = computeFundSummary(fileEntries, { file });
-      if (amountMinor > summaryBefore.actualCashInFund) {
+      const summaryBefore = computeFundSummary(fileEntries, { file, monthCountingMethod: data.settings.monthCountingMethod });
+      if (amountMinor > ownerRefundable(summaryBefore)) {
         return res.status(400).json({
-          error: `لا يمكن إرجاع مبلغ (${formatMoneyLTR(amountMinor)}) يتجاوز السيولة الفعلية المتبقية في الصندوق (${formatMoneyLTR(summaryBefore.actualCashInFund)})`,
+          error: `لا يمكن إرجاع مبلغ (${formatMoneyLTR(amountMinor)}) يتجاوز الفائض المتاح للمالك (${formatMoneyLTR(ownerRefundable(summaryBefore))}) بعد خصم ديون الموردين`,
         });
       }
 
@@ -396,7 +398,12 @@ export function registerFundRoutes(app: Express): void {
           ? rawSettlementOfId.trim()
           : undefined;
 
-      const fileEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
+      const fileEntries = resolveFundEntries((data.fundEntries || []).filter((e) => e.fileId === file.id));
+
+      if (!settlementOfEntryId) {
+        const locked = lockedFileError(file);
+        if (locked) return res.status(400).json({ error: locked });
+      }
 
       if (settlementOfEntryId) {
         if (type !== 'expense') {
@@ -409,7 +416,7 @@ export function registerFundRoutes(app: Express): void {
         if (!parentEntry || parentEntry.type !== 'expense' || !parentEntry.isCreditPurchase) {
           return res.status(404).json({ error: 'المعاملة الآجلة الأصلية غير موجودة' });
         }
-        const summaryBeforeSettlement = computeFundSummary(fileEntries, { file });
+        const summaryBeforeSettlement = computeFundSummary(fileEntries, { file, monthCountingMethod: data.settings.monthCountingMethod });
         const debtInfo = summaryBeforeSettlement.entryDebtStatus?.[parentEntry.id];
         if (!debtInfo || debtInfo.remainingOnCommitment <= 0) {
           return res.status(400).json({ error: 'تم تسديد كامل هذا الدين مسبقاً' });
@@ -501,7 +508,7 @@ export function registerFundRoutes(app: Express): void {
       // Server-computed exceedsFund
       let exceedsFund = false;
       if (type === 'expense') {
-        const summaryBefore = computeFundSummary(fileEntries, { file });
+        const summaryBefore = computeFundSummary(fileEntries, { file, monthCountingMethod: data.settings.monthCountingMethod });
         exceedsFund = summaryBefore.actualCashInFund - amountMinor < 0;
       }
 
@@ -544,6 +551,9 @@ export function registerFundRoutes(app: Express): void {
       };
 
       data.fundEntries = data.fundEntries || [];
+      const current = data.fundEntries.filter((e) => e.fileId === file.id);
+      const broken = fundChangeError(current, [newEntry, ...current]);
+      if (broken) return res.status(400).json({ error: broken });
       data.fundEntries.unshift(newEntry);
       db.save();
 
@@ -600,6 +610,25 @@ export function registerFundRoutes(app: Express): void {
         createdAt: new Date().toISOString(),
       };
 
+      const targetFile = data.files.find((f) => f.id === entry.fileId);
+      if (targetFile) {
+        const locked = lockedFileError(targetFile);
+        if (locked) return res.status(400).json({ error: locked });
+        const current = data.fundEntries.filter((e) => e.fileId === targetFile.id);
+        const next = [reversalEntry, ...current];
+        const broken = fundChangeError(current, next);
+        if (broken) return res.status(400).json({ error: broken });
+        if (entry.type === 'deposit' && req.body.confirmDeficit !== true) {
+          const deficit = depositLeavesDeficit(current, next, targetFile, data.settings.monthCountingMethod);
+          if (deficit !== null) {
+            return res.status(409).json({
+              code: 'CONFIRM_DEFICIT',
+              error: `إلغاء هذا الإيداع يجعل الصندوق بعجز ${formatMoneyLTR(-deficit)} لأن المبلغ صُرف. أكّد للمتابعة.`,
+            });
+          }
+        }
+      }
+
       data.fundEntries.unshift(reversalEntry);
       db.save();
 
@@ -631,6 +660,10 @@ export function registerFundRoutes(app: Express): void {
       if (orig.type === 'reversal') {
         return res.status(400).json({ error: 'لا يمكن تصحيح قيد عكسي' });
       }
+      const locked = lockedFileError(file);
+      if (locked) return res.status(400).json({ error: locked });
+      // What the entry really means, including flags lost by corrections made before this fix
+      const meaning = resolveFundEntries(data.fundEntries.filter((e) => e.fileId === file.id)).find((e) => e.id === orig.id)!;
       const alreadyReversed = data.fundEntries.some((e) => e.type === 'reversal' && e.reversalOfId === orig.id);
       if (alreadyReversed) {
         return res.status(400).json({ error: 'هذه الحركة ملغاة أو مصححة مسبقاً' });
@@ -681,7 +714,8 @@ export function registerFundRoutes(app: Express): void {
               ? parsedQty * parsedUnitPrice
               : 0;
       const newAmountMinor = toMinorUnits(rawAmountInput);
-      if (newAmountMinor <= 0) {
+      // A credit purchase may legitimately have nothing paid on the day
+      if (newAmountMinor < 0 || (newAmountMinor === 0 && !meaning.isCreditPurchase)) {
         return res.status(400).json({ error: 'المبلغ المصحح يجب أن يكون أكبر من الصفر' });
       }
 
@@ -720,16 +754,22 @@ export function registerFundRoutes(app: Express): void {
           feePercent: 0,
           feeMinor: 0,
           executionMinor: newAmountMinor,
+          remittedBy:
+            req.body.remittedBy !== undefined ? String(req.body.remittedBy || '').trim() || undefined : meaning.remittedBy,
+          paymentMethod:
+            req.body.paymentMethod !== undefined
+              ? String(req.body.paymentMethod || '').trim() || undefined
+              : meaning.paymentMethod,
           correctedFromEntryId: orig.id,
           createdBy: req.user!.displayName,
           createdAt: new Date(nowTs + 1).toISOString(),
         };
       } else if (orig.type === 'owner_refund') {
         const fileEntriesWithReversal = [reversalEntry, ...data.fundEntries.filter((e) => e.fileId === file.id)];
-        const summaryAfterReversal = computeFundSummary(fileEntriesWithReversal, { file });
-        if (newAmountMinor > summaryAfterReversal.actualCashInFund) {
+        const summaryAfterReversal = computeFundSummary(fileEntriesWithReversal, { file, monthCountingMethod: data.settings.monthCountingMethod });
+        if (newAmountMinor > ownerRefundable(summaryAfterReversal)) {
           return res.status(400).json({
-            error: `لا يمكن إرجاع مبلغ يتجاوز السيولة الفعلية المتبقية في الصندوق (${formatMoneyLTR(summaryAfterReversal.actualCashInFund)})`,
+            error: `لا يمكن إرجاع مبلغ يتجاوز الفائض المتاح للمالك (${formatMoneyLTR(ownerRefundable(summaryAfterReversal))})`,
           });
         }
         const nextMethod =
@@ -797,7 +837,7 @@ export function registerFundRoutes(app: Express): void {
         const fileEntriesWithReversal = [reversalEntry, ...data.fundEntries.filter((e) => e.fileId === file.id)];
         let exceedsFund = false;
         if (orig.type === 'expense') {
-          const summaryAfterReversal = computeFundSummary(fileEntriesWithReversal, { file });
+          const summaryAfterReversal = computeFundSummary(fileEntriesWithReversal, { file, monthCountingMethod: data.settings.monthCountingMethod });
           exceedsFund = summaryAfterReversal.actualCashInFund - newAmountMinor < 0;
         }
 
@@ -818,6 +858,10 @@ export function registerFundRoutes(app: Express): void {
           voucherNo: voucherNo !== undefined ? String(voucherNo).trim() || undefined : orig.voucherNo,
           workerId: nextWorkerId,
           exceedsFund: orig.type === 'expense' ? exceedsFund : false,
+          ...(meaning.isCreditPurchase
+            ? { isCreditPurchase: true, agreedTotalAmount: meaning.agreedTotalAmount }
+            : {}),
+          ...(meaning.settlementOfEntryId ? { settlementOfEntryId: meaning.settlementOfEntryId } : {}),
           correctedFromEntryId: orig.id,
           createdBy: req.user!.displayName,
           createdAt: new Date(nowTs + 1).toISOString(),
@@ -842,6 +886,24 @@ export function registerFundRoutes(app: Express): void {
           } else if (orig.receiptPhotoUrl) {
             correctedEntry.receiptPhotoUrl = orig.receiptPhotoUrl; // legacy inline photo (not migrated yet)
           }
+        }
+      }
+
+      const current = data.fundEntries.filter((e) => e.fileId === file.id);
+      const next = [
+        correctedEntry,
+        reversalEntry,
+        ...current.map((e) => (e.id === orig.id ? { ...e, isVoidedPair: true, correctedToEntryId: correctedEntry.id } : e)),
+      ];
+      const broken = fundChangeError(current, next);
+      if (broken) return res.status(400).json({ error: broken });
+      if (orig.type === 'deposit' && req.body.confirmDeficit !== true) {
+        const deficit = depositLeavesDeficit(current, next, file, data.settings.monthCountingMethod);
+        if (deficit !== null) {
+          return res.status(409).json({
+            code: 'CONFIRM_DEFICIT',
+            error: `هذا التصحيح يجعل الصندوق بعجز ${formatMoneyLTR(-deficit)} لأن المبلغ صُرف. أكّد للمتابعة.`,
+          });
         }
       }
 

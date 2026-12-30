@@ -154,11 +154,24 @@ export const FileDetailPage: React.FC<FileDetailPageProps> = ({
     setIsCloseDialogOpen(true);
   };
 
+  // Open fund balances block closing; only the manager may knowingly close anyway
+  const closeFile = async (payload: Record<string, unknown>) => {
+    try {
+      await api.updateFile(file.id, payload);
+    } catch (err: any) {
+      const question = lang === 'fr' ? 'Fermer quand même ?' : 'هل تريد الإغلاق رغم ذلك؟';
+      if (err.code !== 'FUND_BALANCES_OPEN' || currentUser?.role !== 'manager' || !window.confirm(`${err.message}\n\n${question}`)) {
+        throw err;
+      }
+      await api.updateFile(file.id, { ...payload, acknowledgeFundBalances: true });
+    }
+  };
+
   const handleCloseFileConfirm = async () => {
     if (isViewer) return;
     setIsClosingFile(true);
     try {
-      await api.updateFile(file.id, { status: 'closed', closeReason: 'completed' });
+      await closeFile({ status: 'closed', closeReason: 'completed' });
       toast.success(t.fileDetail.toastClosedSuccess);
       setIsCloseDialogOpen(false);
       onRefresh();
@@ -179,7 +192,7 @@ export const FileDetailPage: React.FC<FileDetailPageProps> = ({
     setCancelError(null);
     setIsCancellingFile(true);
     try {
-      await api.updateFile(file.id, {
+      await closeFile({
         status: 'closed',
         closeReason: cancelReason,
         closeNote: cancelNote.trim() || undefined,

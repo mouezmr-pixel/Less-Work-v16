@@ -27,6 +27,7 @@ import {
 } from './ArchitecturalBriefForm.tsx';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
 import { getLocalizedServiceName } from '../../i18n/ar.ts';
+import { computeOfficeFee, fixedGrossFee } from '../../utils/officeFee.ts';
 import { localizeSystemText } from '../../utils/localizeSystemText.ts';
 
 interface FileSummaryTabProps {
@@ -388,7 +389,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
 
   const openPricingEdit = () => {
     setEditPricingArea(String(getEffectiveCoveredAreaM2(file) || ''));
-    setEditPricingPrice(String(file.price_per_m2 ?? ''));
+    setEditPricingPrice(String(file.pricingMode === 'fixed' ? fixedGrossFee(file) : (file.price_per_m2 ?? '')));
     setEditPricingReason('');
     setIsPricingEditOpen(true);
   };
@@ -404,8 +405,12 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
       toast.error(isFr ? 'Le motif de la modification est obligatoire.' : 'سبب التعديل إلزامي.');
       return;
     }
-    const oldBase = Number(file.coveredAreaM2 ?? file.area_m2 ?? 0) * Number(file.price_per_m2 ?? 0);
-    const newFee = oldBase > 0 ? Math.round(((file.fee_total ?? 0) * area * price) / oldBase) : area * price;
+    const isFixed = file.pricingMode === 'fixed';
+    // Same calculation as the server, so the warning shows the real new fee
+    const newFee = computeOfficeFee(
+      file,
+      isFixed ? { fixedFee: price } : { area_m2: area, price_per_m2: price }
+    ).tax.amountTTC;
     const paid = computeFileBalance(file.fee_total, transactions).totalPaid;
     if (newFee < paid && !window.confirm(isFr
       ? `Les nouveaux honoraires (${newFee} DA) sont inférieurs au montant payé (${paid} DA). Continuer ?`
@@ -414,7 +419,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
     try {
       await api.updateFile(file.id, {
         coveredAreaM2: area,
-        price_per_m2: price,
+        ...(isFixed ? { fixedFee: price } : { price_per_m2: price }),
         editReason: editPricingReason.trim(),
       } as any);
       toast.success(isFr ? 'Tarification mise à jour.' : 'تم تحديث التسعير.');
@@ -1042,7 +1047,15 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
               onChange={(e) => setEditPricingArea(e.target.value)}
             />
           </Field>
-          <Field label={isFr ? 'Prix du m² (DA)' : 'سعر المتر المربع (دج)'} htmlFor="edit-pricing-price" required>
+          <Field
+            label={
+              file.pricingMode === 'fixed'
+                ? isFr ? 'Forfait avant remise et taxe (DA)' : 'الأتعاب الجزافية قبل التخفيض والضريبة (دج)'
+                : isFr ? 'Prix du m² (DA)' : 'سعر المتر المربع (دج)'
+            }
+            htmlFor="edit-pricing-price"
+            required
+          >
             <Input
               id="edit-pricing-price"
               type="number"

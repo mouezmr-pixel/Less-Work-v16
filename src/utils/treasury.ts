@@ -1,3 +1,4 @@
+import type { MonthCountingMethod } from '../types/index.ts';
 import {
   Client,
   FileItem,
@@ -53,6 +54,7 @@ export function isDateInPeriod(
 }
 
 export interface ComputeTreasuryOverviewInput {
+  monthCountingMethod?: MonthCountingMethod;
   files: FileItem[];
   clients: Client[];
   transactions: TransactionRecord[];
@@ -265,11 +267,18 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
 
     if (file.status === 'disputed') {
       const bal = computeFileBalance(file.fee_total, fileTxMap.get(file.id) || []);
+      // The claim is what is still owed today; the snapshot is only used when there is no ledger to read
       const claimAmount =
-        bal.remainingBalance > 0
+        (file.fee_total ?? 0) > 0
           ? bal.remainingBalance
           : Math.max(0, file.disputeRecord?.officeClaimAmountSnapshot ?? 0);
-      const workshopDeferred = Math.max(0, file.disputeRecord?.workshopDeferredFeeSnapshot ?? 0);
+      const disputedEntries = fileFundMap.get(file.id) || [];
+      const workshopDeferred = Math.max(
+        0,
+        disputedEntries.length > 0
+          ? computeFundSummary(disputedEntries, { file, monthCountingMethod: input.monthCountingMethod }).deferredOfficeFee
+          : file.disputeRecord?.workshopDeferredFeeSnapshot ?? 0
+      );
       frozenDisputeClaims += claimAmount + workshopDeferred;
       frozenDisputeFiles.push({
         fileId: file.id,
@@ -308,7 +317,10 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
     }
 
     if (isProjectFundEnabled(file)) {
-      const fundSummary = computeFundSummary(fileFundMap.get(file.id) || [], { file });
+      const fundSummary = computeFundSummary(fileFundMap.get(file.id) || [], {
+        file,
+        monthCountingMethod: input.monthCountingMethod,
+      });
       if (fundSummary.deferredOfficeFee > 0) {
         const covered = Math.max(0, Math.min(fundSummary.deferredOfficeFee, fundSummary.actualCashInFund));
         deferredWorkshopFees += fundSummary.deferredOfficeFee;

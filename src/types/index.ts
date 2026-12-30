@@ -398,6 +398,9 @@ export interface Addendum {
   newContractValue?: number;
   previousEstimatedBudget?: EstimatedBudgetSnapshot;
   newEstimatedBudget?: EstimatedBudgetSnapshot;
+  newFixedFee?: number;
+  newStartDate?: string;
+  newEndDate?: string;
   reason: string;
   requestedBy: string;
   approvedBy?: string;
@@ -800,6 +803,7 @@ export interface WorkshopStorySnapshot {
     netAvailableForConstruction?: number;
     status: 'ok' | 'low' | 'over';
     consumedPercent: number;
+    feeBasis?: PercentageBasis;
     feePercentLabel?: string;
   };
   showDepositAllocation?: boolean;
@@ -835,6 +839,8 @@ export interface FundSummary {
   ownerRefunds: number;
   constructionExpenses: number;
   supervisionRatePercent: number;
+  feeMethod?: 'percentage' | 'monthly';
+  feeBasis?: PercentageBasis;
   accruedOfficeFee: number;
   withdrawnOfficeFee: number;
   deferredOfficeFee: number;

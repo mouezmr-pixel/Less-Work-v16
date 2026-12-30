@@ -13,7 +13,7 @@ import {
 import { computeProjectProgress, ProjectProgressResult } from './progress.ts';
 import { isCancelledFile } from './rules.ts';
 import { roundHalfUp, TransactionRecord, getAlgeriaTodayIso } from './money.ts';
-import { computeFundSummary } from './fund.ts';
+import { computeFundSummary, followUpAccrualEndDate } from './fund.ts';
 import { getFileActiveTracks } from './rules.ts';
 import { calculateFollowUpFee, calculateWorkshopMonths } from './services.ts';
 import type { AppLanguage } from '../i18n/types.ts';
@@ -446,10 +446,10 @@ export function computeProfitabilityAnalytics(
           ? Number(snap?.value || 0)
           : 0;
       const startDate = file.startDate || (snap as any)?.startDate || file.createdAt.split('T')[0];
-      const endDate = file.endDate || (snap as any)?.endDate || todayIso;
+      const endDate = followUpAccrualEndDate(file, todayIso);
 
       const fileFundEntries = fundEntries.filter((e) => e.fileId === file.id);
-      const fundSummary = computeFundSummary(fileFundEntries, { file });
+      const fundSummary = computeFundSummary(fileFundEntries, { file, monthCountingMethod: settings.monthCountingMethod });
       const contractValue =
         file.workshopEstimate?.estimatedConstructionCost ||
         file.contractValue ||
