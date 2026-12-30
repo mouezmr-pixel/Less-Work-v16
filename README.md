@@ -250,3 +250,14 @@ npm run reset-password -- --username manager
 3. عيّن: `SETUP_TOKEN` (إنشاء أول مسير)، `TRUST_PROXY_HOPS` (عدد الوسطاء)، وإعدادات Supabase. القائمة الكاملة في `ARCHITECTURE.md` و`.env.example`.
 4. لا ترفع `data/app_db.json` ولا `data/blobs/` إلى GitHub (مستثناة في `.gitignore`).
 5. راجع `SECURITY_NOTES.md` لقائمة التغييرات وما تبقى، و`ARCHITECTURE.md` لبنية الكود.
+
+---
+
+## ربط الذكاء الاصطناعي (MCP)
+
+1. أنشئ حساب موظف مخصصاً لـ MCP (دوره هو سقف صلاحياته: `viewer` للقراءة، `manager` لكل شيء).
+2. اضبط `MCP_TOKEN` (32 حرفاً عشوائياً على الأقل) و`MCP_USERNAME` و`MCP_PASSWORD`.
+3. اختيارياً: `MCP_ALLOW=payments,delete,users,settings` أو `MCP_READ_ONLY=true`.
+4. أضف `https://HOST/mcp/MCP_TOKEN` موصلاً مخصصاً في Claude أو ChatGPT. العملاء الذين يدعمون الترويسات يمكنهم استعمال `https://HOST/mcp` مع `Authorization: Bearer MCP_TOKEN`.
+
+غير متاح عمداً عبر MCP: كلمات المرور وروابط الدعوة والبوابة، استرجاع النسخ الاحتياطية، تصفير القاعدة، ورفع الملفات.

@@ -224,7 +224,7 @@ registerPortalRoutes(app);
 
 registerMeRoutes(app);
 
-registerMcp(app, PORT);
+registerMcp(app);
 registerBackupExport(app);
 
 // -------------------------------------------------------------
