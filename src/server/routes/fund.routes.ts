@@ -551,6 +551,7 @@ export function registerFundRoutes(app: Express): void {
       };
 
       data.fundEntries = data.fundEntries || [];
+
       const current = data.fundEntries.filter((e) => e.fileId === file.id);
       const broken = fundChangeError(current, [newEntry, ...current]);
       if (broken) return res.status(400).json({ error: broken });
@@ -664,7 +665,9 @@ export function registerFundRoutes(app: Express): void {
       if (locked) return res.status(400).json({ error: locked });
       // What the entry really means, including flags lost by corrections made before this fix
       const meaning = resolveFundEntries(data.fundEntries.filter((e) => e.fileId === file.id)).find((e) => e.id === orig.id)!;
-      const alreadyReversed = data.fundEntries.some((e) => e.type === 'reversal' && e.reversalOfId === orig.id);
+      const alreadyReversed =
+        orig.isVoidedPair ||
+        data.fundEntries.some((e) => e.type === 'reversal' && e.reversalOfId === orig.id);
       if (alreadyReversed) {
         return res.status(400).json({ error: 'هذه الحركة ملغاة أو مصححة مسبقاً' });
       }
@@ -887,6 +890,13 @@ export function registerFundRoutes(app: Express): void {
             correctedEntry.receiptPhotoUrl = orig.receiptPhotoUrl; // legacy inline photo (not migrated yet)
           }
         }
+      }
+
+      if (
+        orig.isVoidedPair ||
+        data.fundEntries.some((e) => e.type === 'reversal' && e.reversalOfId === orig.id)
+      ) {
+        return res.status(400).json({ error: 'هذه الحركة ملغاة أو مصححة مسبقاً' });
       }
 
       const current = data.fundEntries.filter((e) => e.fileId === file.id);

@@ -18,6 +18,7 @@ import { ActionMenu } from '../ui/ActionMenu.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
 import { formatTemplate } from '../../i18n/types.ts';
+import { isCancelledFile } from '../../utils/rules.ts';
 
 interface FilePaymentsTableProps {
   file: FileItem;
@@ -37,6 +38,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
   const { lang, t } = useLanguage();
   const isFr = lang === 'fr';
   const toast = useToast();
+  const isCancelled = isCancelledFile(file);
   const canPrintReceipt = currentUser?.role === 'manager' || currentUser?.role === 'finance';
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const idemKeyRef = useRef<string>(newIdempotencyKey());
@@ -221,14 +223,16 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
               </span>
             </button>
           )}
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={openPaymentModal}
-            icon={<Plus className="w-4 h-4" weight="regular" />}
-          >
-            {t.fileDetail.recordPaymentBtn}
-          </Button>
+          {!isCancelled && (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={openPaymentModal}
+              icon={<Plus className="w-4 h-4" weight="regular" />}
+            >
+              {t.fileDetail.recordPaymentBtn}
+            </Button>
+          )}
         </div>
       </PanelHeader>
       <PanelContent className="space-y-4">

@@ -7,7 +7,7 @@ import { Client } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { buildWorkshopStorySnapshot } from '../../utils/fund.ts';
 import { sanitizeDocumentForApi } from '../documents.ts';
-import { computePortalWorkflowStep } from '../../utils/rules.ts';
+import { computePortalWorkflowStep, isCancelledFile } from '../../utils/rules.ts';
 import {
   AuthenticatedRequest,
   sanitizeUser,
@@ -183,9 +183,11 @@ export function registerMeRoutes(app: Express): void {
     // Exclude internal margins, contractor dues, supplier expenses
     const fileTxs = data.transactions.filter((t) => t.fileId === file.id);
     const balance = computeFileBalance(file.fee_total, fileTxs);
+    const isCancelled = isCancelledFile(file);
+    const effectiveRemaining = isCancelled ? 0 : balance.remainingBalance;
     const dueInfo =
-      file.status !== 'closed' && balance.remainingBalance > 0 && file.paymentDueDate
-        ? getPaymentDueStatus(balance.remainingBalance, file.paymentDueDate)
+      !isCancelled && file.status !== 'closed' && effectiveRemaining > 0 && file.paymentDueDate
+        ? getPaymentDueStatus(effectiveRemaining, file.paymentDueDate)
         : null;
     const exposeDueReminder =
       dueInfo && (dueInfo.status === 'upcoming_3d' || dueInfo.status === 'due_today' || dueInfo.status === 'overdue');
@@ -267,7 +269,7 @@ export function registerMeRoutes(app: Express): void {
       financial: {
         agreedFee: file.fee_total ?? 0,
         paid: balance.totalPaid,
-        remaining: balance.remainingBalance,
+        remaining: effectiveRemaining,
         ...(exposeDueReminder
           ? {
               paymentDueDate: file.paymentDueDate,
@@ -276,14 +278,6 @@ export function registerMeRoutes(app: Express): void {
               daysUntilDue: dueInfo.daysUntil,
             }
           : {}),
-        nextPayment:
-          balance.remainingBalance > 0 && file.fee_total
-            ? {
-                title: 'الدفعة القادمة المستحقة',
-                amount: Math.min(balance.remainingBalance, Math.round(file.fee_total * 0.3)),
-                dueNote: 'مستحقة عند استلام المرحلة التالية',
-              }
-            : undefined,
         payments,
       },
       situations,

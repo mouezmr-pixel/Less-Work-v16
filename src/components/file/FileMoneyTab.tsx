@@ -8,7 +8,7 @@ import { getOfficeDirectCostCategoryLabel } from '../../utils/pm.ts';
 import { calculateTaxBreakdown } from '../../utils/money.ts';
 import { formatFollowUpPlainArabic } from '../../utils/services.ts';
 import { getPaymentDueStatus, buildPaymentWhatsAppUrl } from '../../utils/paymentReminders.ts';
-import { getEffectiveCoveredAreaM2, getEffectiveLandAreaM2 } from '../../utils/rules.ts';
+import { getEffectiveCoveredAreaM2, getEffectiveLandAreaM2, isCancelledFile } from '../../utils/rules.ts';
 import { api } from '../../services/api.ts';
 import { useToast } from '../ui/Toast.tsx';
 import { Tag } from '../ui/Tag.tsx';
@@ -93,6 +93,8 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
   }
 
   const isWorkshop = file.kind === 'workshop';
+  const isCancelled = isCancelledFile(file);
+  const effectiveRemaining = isCancelled ? 0 : balance.remainingBalance;
   const showOfficeStudyCardStrip =
     !isWorkshop || Boolean(file.officeAccountEnabled && file.fee_total !== null && file.fee_total !== undefined && file.fee_total > 0);
 
@@ -124,13 +126,13 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
         )
       : null;
 
-  const dueStatus = getPaymentDueStatus(balance.remainingBalance, file.paymentDueDate, new Date(), lang);
+  const dueStatus = getPaymentDueStatus(effectiveRemaining, file.paymentDueDate, new Date(), lang);
   const whatsAppUrl = buildPaymentWhatsAppUrl({
     phone: client?.phone,
     clientName: client?.name,
     projectTitle: file.title,
     fileCode: file.code,
-    remainingAmount: balance.remainingBalance,
+    remainingAmount: effectiveRemaining,
     dueDate: dueDateInput || file.paymentDueDate,
     dueStatus: dueStatus.status,
     officeName: settings?.officeName,
@@ -385,7 +387,9 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                   <span className="text-xs font-semibold text-[var(--mute)] block">
                     {t.fileDetail.moneyRemainingLabel}
                   </span>
-                  {balance.isFullySettled ? (
+                  {isCancelled ? (
+                    <Tag variant="neutral">{isFr ? 'Annulé' : 'ملغى'}</Tag>
+                  ) : balance.isFullySettled ? (
                     <Tag variant="ok" withCheck>
                       {isFr ? 'Soldé' : 'مسوى'}
                     </Tag>
@@ -395,13 +399,17 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                 </div>
                 <div
                   className={`text-xl sm:text-2xl font-bold mt-1 font-mono tabular-nums ${
-                    balance.remainingBalance > 0 ? 'text-[var(--brand-text)]' : 'text-[var(--ink)]'
+                    effectiveRemaining > 0 ? 'text-[var(--brand-text)]' : 'text-[var(--ink)]'
                   }`}
                 >
-                  <Money amount={balance.remainingBalance} />
+                  <Money amount={effectiveRemaining} />
                 </div>
                 <span className="text-xs text-[var(--mute)] mt-1 block">
-                  {balance.isFullySettled
+                  {isCancelled
+                    ? isFr
+                      ? 'Dossier annulé — aucun montant dû'
+                      : 'ملف ملغى — لا توجد مستحقات'
+                    : balance.isFullySettled
                     ? balance.writtenOffAmount > 0
                       ? isFr
                         ? 'Soldé avec remise / radiation'
@@ -451,7 +459,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                     )}
                   </div>
                 )}
-                {currentUser?.role === 'manager' && balance.remainingBalance > 0 && (
+                {currentUser?.role === 'manager' && effectiveRemaining > 0 && (
                   <div className="mt-2.5">
                     <Button
                       type="button"
@@ -459,7 +467,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                       variant="ghost"
                       className="!text-[var(--bad)] hover:!bg-[var(--bad-bg)]"
                       onClick={() => {
-                        setWoAmount(String(balance.remainingBalance));
+                        setWoAmount(String(effectiveRemaining));
                         setWoKind('bad_debt');
                         setWoNote('');
                         setShowWriteOffModal(true);
@@ -496,7 +504,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
       </div>
 
       {/* Balance Due-Date Schedule & WhatsApp Reminder */}
-      {!isWorkshop && balance.remainingBalance > 0 && (
+      {!isWorkshop && !isCancelled && effectiveRemaining > 0 && (
         <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">

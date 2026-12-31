@@ -406,4 +406,105 @@ describe('Review follow-up', () => {
     await giveBack(10_000);
     assert.equal((await close()).status, 200);
   });
+
+  test('concurrent corrections with a receipt photo only accept one request', async () => {
+    const w = await workshop();
+    const dep = await deposit(w.id, 1_000);
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const results = await Promise.all([
+      correct(w.id, dep.body.id, 2_000, { receiptPhotoUrl: tinyPng }),
+      correct(w.id, dep.body.id, 2_000, { receiptPhotoUrl: tinyPng }),
+      correct(w.id, dep.body.id, 2_000, { receiptPhotoUrl: tinyPng }),
+    ]);
+    const okCount = results.filter((r) => r.status === 201).length;
+    const errCount = results.filter((r) => r.status === 400).length;
+    assert.equal(okCount, 1);
+    assert.equal(errCount, 2);
+    assert.equal((await summary(w.id)).totalDeposits, 2_000);
+  });
+
+  test('owner refund reserves unwithdrawn office fees and recalculates owner_funds_received fees', async () => {
+    // 1. actual_expenses: deposit 1,000,000, expense 400,000, fee 15% = 60,000 unwithdrawn -> max refund 540,000
+    const w1 = await workshop({ value: 15, percentageBasis: 'actual_expenses' });
+    await deposit(w1.id, 1_000_000);
+    await expense(w1.id, 400_000);
+    const giveBack1 = (amount: number) => api('POST', `/api/files/${w1.id}/fund/owner-refunds`, { amount, date: D, description: 'إرجاع' });
+    assert.equal((await giveBack1(600_000)).status, 400);
+    assert.equal((await giveBack1(540_000)).status, 201);
+    assert.equal(
+      (await api('POST', `/api/files/${w1.id}/fund/office-withdrawals`, { amount: 60_000, date: D, description: 'أتعاب' })).status,
+      201
+    );
+
+    // 2. owner_funds_received: deposit 1,000,000, fee 15% = 150,000 withdrawn -> cannot refund 850,000
+    const w2 = await workshop({ value: 15, percentageBasis: 'owner_funds_received' });
+    await deposit(w2.id, 1_000_000);
+    assert.equal(
+      (await api('POST', `/api/files/${w2.id}/fund/office-withdrawals`, { amount: 150_000, date: D, description: 'أتعاب' })).status,
+      201
+    );
+    const giveBack2 = (amount: number) => api('POST', `/api/files/${w2.id}/fund/owner-refunds`, { amount, date: D, description: 'إرجاع' });
+    assert.equal((await giveBack2(850_000)).status, 400);
+    assert.equal((await giveBack2(100)).status, 400);
+  });
+
+  test('cancelled file reports 0 remaining in portal and /api/me, and /api/me never invents nextPayment', async () => {
+    const f = await office(); // 100 m2 * 1000 = 100,000
+    const data = db.get();
+    const client = data.clients.find((c) => c.id === f.clientId)!;
+    const portalToken = `portal-tok-${crypto.randomBytes(12).toString('hex')}`;
+    client.tokenHash = hashToken(portalToken);
+    client.allowPortalLink = true;
+
+    const clientUserId = `cu-${f.id}`;
+    const clientRawTok = crypto.randomBytes(24).toString('hex');
+    data.users.push({
+      id: clientUserId,
+      username: clientUserId,
+      displayName: client.name,
+      role: 'client',
+      clientId: client.id,
+      passwordHash: hashPassword('Client2026!'),
+      createdAt: new Date().toISOString(),
+    } as any);
+    data.sessions.push({
+      id: `s-${clientUserId}`,
+      tokenHash: hashToken(clientRawTok),
+      userId: clientUserId,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    db.save();
+
+    const meGet = async (path: string) => {
+      const r = await fetch(`${baseUrl}${path}`, { headers: { Authorization: `Bearer ${clientRawTok}` } });
+      return { status: r.status, body: (await r.json()) as any };
+    };
+
+    // Item 4: active file must NOT invent a 30% nextPayment
+    const activeMe = await meGet(`/api/me/files/${f.id}`);
+    assert.equal(activeMe.status, 200);
+    assert.equal(activeMe.body.financial.remaining, 100_000);
+    assert.equal(activeMe.body.financial.nextPayment, undefined);
+
+    // Item 3: cancel the file -> remaining becomes 0 in portal and /api/me
+    const cancelRes = await api('PATCH', `/api/files/${f.id}`, {
+      status: 'closed',
+      closeReason: 'quote_rejected',
+    });
+    assert.equal(cancelRes.status, 200);
+
+    const portalRes = await fetch(`${baseUrl}/api/portal/${portalToken}`);
+    assert.equal(portalRes.status, 200);
+    const portalBody = (await portalRes.json()) as any;
+    const portalFile = portalBody.files.find((pf: any) => pf.id === f.id);
+    assert.equal(portalFile.financialSummary.remainingBalance, 0);
+    assert.equal(portalFile.financialSummary.isFullySettled, true);
+
+    const cancelledMe = await meGet(`/api/me/files/${f.id}`);
+    assert.equal(cancelledMe.status, 200);
+    assert.equal(cancelledMe.body.financial.remaining, 0);
+    assert.equal(cancelledMe.body.financial.nextPayment, undefined);
+  });
 });
