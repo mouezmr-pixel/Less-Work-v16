@@ -142,3 +142,20 @@ test('personal links: manager grants, the account creates its link, and it can b
   await api(boss, 'PUT', `/api/mcp/users/${id}`, { enabled: true, groups: ['read'] });
   assert.equal(await list(), 404, 're-enabling does not revive the old link');
 });
+
+test('tools/list records connected AI client even without initialize', async () => {
+  const login = async (username: string, password: string) =>
+    ((await (await post({ username, password }, '/api/auth/login')).json()) as any).token as string;
+  const boss = await login(process.env.MCP_USERNAME!, process.env.MCP_PASSWORD!);
+
+  const r = await fetch(base + `/mcp/${process.env.MCP_TOKEN}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'User-Agent': 'Claude-User/1.0' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
+  assert.equal(r.status, 200);
+
+  const statusRes = await fetch(base + '/api/mcp/status', { headers: { Authorization: `Bearer ${boss}` } });
+  const status = (await statusRes.json()) as any;
+  assert.ok(status.service.connections.some((c: any) => c.name === 'Claude'));
+});

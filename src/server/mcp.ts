@@ -181,13 +181,20 @@ export function registerMcp(app: Express) {
     };
   }
 
-  async function handle(base: string, who: Principal, message: any): Promise<object | null> {
+function inferClientName(req: Request): string | undefined {
+  const raw = `${req.headers['user-agent'] ?? ''} ${req.headers.origin ?? ''} ${req.headers.referer ?? ''}`;
+  if (/claude|anthropic/i.test(raw)) return 'Claude';
+  if (/chatgpt|openai/i.test(raw)) return 'ChatGPT';
+  return undefined;
+}
+
+  async function handle(base: string, who: Principal, message: any, clientHint?: string): Promise<object | null> {
     const { id, method, params = {} } = message || {};
     if (typeof method !== 'string') return id === undefined || message?.result || message?.error ? null : { jsonrpc: '2.0', id, error: { code: -32600, message: 'Invalid request' } };
     if (id === undefined) return null; // notification
     const reply = (result: unknown) => ({ jsonrpc: '2.0', id, result });
     if (method === 'initialize') {
-      touch(who.id, params.clientInfo?.name);
+      touch(who.id, params.clientInfo?.name || clientHint);
       return reply({
         protocolVersion: PROTOCOLS.includes(params.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
         capabilities: { tools: {} },
@@ -196,9 +203,12 @@ export function registerMcp(app: Express) {
       });
     }
     if (method === 'ping') return reply({});
-    if (method === 'tools/list') return reply({ tools: toolsOf(who).map(describe) });
+    if (method === 'tools/list') {
+      touch(who.id, clientHint);
+      return reply({ tools: toolsOf(who).map(describe) });
+    }
     if (method === 'tools/call') {
-      touch(who.id);
+      touch(who.id, clientHint);
       try {
         return reply({ content: [{ type: 'text', text: await callTool(base, who, params) }] });
       } catch (e) {
@@ -309,11 +319,12 @@ export function registerMcp(app: Express) {
     }
     if (!who) return void res.sendStatus(404);
     if (req.method !== 'POST') return void res.set('Allow', 'POST').sendStatus(405);
+    const clientHint = inferClientName(req);
     const batch = Array.isArray(req.body);
     const replies: object[] = [];
     // one at a time: writes must not race each other
     for (const message of (batch ? req.body : [req.body]).slice(0, 20)) {
-      const out = await handle(baseOf(req), who, message);
+      const out = await handle(baseOf(req), who, message, clientHint);
       if (out) replies.push(out);
     }
     if (!replies.length) return void res.sendStatus(202);
