@@ -499,6 +499,7 @@ describe('Review follow-up', () => {
     assert.equal(portalRes.status, 200);
     const portalBody = (await portalRes.json()) as any;
     const portalFile = portalBody.files.find((pf: any) => pf.id === f.id);
+    assert.equal(portalFile.isCancelled, true);
     assert.equal(portalFile.financialSummary.remainingBalance, 0);
     assert.equal(portalFile.financialSummary.isFullySettled, true);
 
@@ -506,5 +507,29 @@ describe('Review follow-up', () => {
     assert.equal(cancelledMe.status, 200);
     assert.equal(cancelledMe.body.financial.remaining, 0);
     assert.equal(cancelledMe.body.financial.nextPayment, undefined);
+
+    // Cancelled file also reports remainingBalance 0 in /api/files, /api/files/:id, and /api/clients/:id
+    // while preserving totalPaid and overpaidAmount, and rejects write-off
+    const listRes = await api('GET', '/api/files');
+    assert.equal(listRes.status, 200);
+    const listedFile = listRes.body.find((x: any) => x.id === f.id);
+    assert.equal(listedFile.balance.remainingBalance, 0);
+    assert.equal(listedFile.balance.totalPaid, 0);
+
+    const detailRes = await api('GET', `/api/files/${f.id}`);
+    assert.equal(detailRes.status, 200);
+    assert.equal(detailRes.body.balance.remainingBalance, 0);
+
+    const clientRes = await api('GET', `/api/clients/${f.clientId}`);
+    assert.equal(clientRes.status, 200);
+    const clientFile = clientRes.body.files.find((x: any) => x.id === f.id);
+    assert.equal(clientFile.balance.remainingBalance, 0);
+
+    const woRes = await api('POST', `/api/files/${f.id}/finance/write-off`, {
+      amount: 10_000,
+      settlementKind: 'bad_debt',
+      note: 'شطب دين',
+    });
+    assert.equal(woRes.status, 400);
   });
 });

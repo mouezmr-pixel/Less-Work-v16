@@ -6,6 +6,7 @@ import { lockedFileError } from '../fundGuards.ts';
 import { computeFileBalance, toMinorUnits, isValidIsoDate, getAlgeriaTodayIso, TransactionRecord } from '../../utils/money.ts';
 import { OfficeDirectCost, OfficeDirectCostCategory } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
+import { isCancelledFile } from '../../utils/rules.ts';
 import { formatMoneyLTR } from '../../utils/format.ts';
 import {
   AuthenticatedRequest,
@@ -610,6 +611,9 @@ export function registerFinanceRoutes(app: Express): void {
       const data = db.get();
       const file = data.files.find((f) => f.id === req.params.id);
       if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
+      if (isCancelledFile(file)) {
+        return res.status(400).json({ error: 'لا يمكن شطب دين على ملف ملغى' });
+      }
 
       const idem = readIdempotencyKey(req);
       if (idem.invalid) return res.status(400).json({ error: 'Idempotency-Key غير صالح' });

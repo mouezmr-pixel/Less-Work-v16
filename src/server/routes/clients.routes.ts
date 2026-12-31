@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import crypto from 'node:crypto';
 import { db, hashToken } from '../db.ts';
 import { computeFileBalance } from '../../utils/money.ts';
-import { checkClientDuplicates } from '../../utils/rules.ts';
+import { applyCancelledFileBalance, checkClientDuplicates } from '../../utils/rules.ts';
 import { Client, Property, Invitation } from '../../types/index.ts';
 import { normalizeReferrerTag } from '../../utils/marketing.ts';
 import { generateRandomToken32 } from '../auth.ts';
@@ -125,7 +125,7 @@ export function registerClientsRoutes(app: Express): void {
       const safe = redactFileForRole(f, req.user?.role);
       if (canSeeFinance) {
         const fTxs = data.transactions.filter((t) => t.fileId === f.id);
-        return { ...safe, balance: computeFileBalance(f.fee_total, fTxs) };
+        return { ...safe, balance: applyCancelledFileBalance(f, computeFileBalance(f.fee_total, fTxs)) };
       }
       return safe;
     });

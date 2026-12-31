@@ -13,6 +13,7 @@ import { api } from '../../services/api.ts';
 import { useToast } from '../ui/Toast.tsx';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
 import { localizeSystemText } from '../../utils/localizeSystemText.ts';
+import { isCancelledFile } from '../../utils/rules.ts';
 import type { AppLanguage } from '../../i18n/types.ts';
 
 interface PortalFileCardProps {
@@ -23,6 +24,9 @@ interface PortalFileCardProps {
 
 function getFileStatusSentence(file: any, lang: AppLanguage): string {
   const isFr = lang === 'fr';
+  if (file.isCancelled || isCancelledFile(file)) {
+    return isFr ? 'Dossier annulé' : 'ملغى';
+  }
   if (file.kind === 'workshop') {
     if (file.status === 'delivered' || file.status === 'closed') {
       return isFr
@@ -307,7 +311,9 @@ export const PortalFileCard: React.FC<PortalFileCardProps> = ({ file, token, onR
               <h3 className="text-sm font-bold text-[var(--ink)]">
                 {isFr ? 'Honoraires & situation financière' : 'المستحقات والأتعاب المالية'}
               </h3>
-              {financialSummary.isFullySettled ? (
+              {file.isCancelled || isCancelledFile(file) ? (
+                <Tag variant="neutral">{isFr ? 'Annulé' : 'ملغى'}</Tag>
+              ) : financialSummary.isFullySettled ? (
                 <Tag variant="ok" withCheck>
                   {isFr ? 'Soldé intégralement' : 'مسوى بالكامل'}
                 </Tag>

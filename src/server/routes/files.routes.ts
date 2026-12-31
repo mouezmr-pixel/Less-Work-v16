@@ -15,6 +15,7 @@ import {
   getCloseReasonLabel,
   normalizePermitStatus,
   getEffectiveCoveredAreaM2,
+  applyCancelledFileBalance,
 } from '../../utils/rules.ts';
 import { computeProjectProgress } from '../../utils/progress.ts';
 import {
@@ -174,7 +175,7 @@ export function registerFilesRoutes(app: Express): void {
       const property = data.properties.find((p) => p.id === f.propertyId);
       const fTxs = data.transactions.filter((t) => t.fileId === f.id);
       const fTasks = data.tasks.filter((t) => t.fileId === f.id);
-      const balance = computeFileBalance(f.fee_total, fTxs);
+      const balance = applyCancelledFileBalance(f, computeFileBalance(f.fee_total, fTxs));
       const projectProgress = computeProjectProgress(f, fTasks);
 
       return {
@@ -600,7 +601,7 @@ export function registerFilesRoutes(app: Express): void {
     const canSeeWorkshopFund =
       req.user?.role === 'manager' || req.user?.role === 'finance' || req.user?.role === 'workshop_lead';
     const fileTransactions = data.transactions.filter((t) => t.fileId === file.id);
-    const balance = computeFileBalance(file.fee_total, fileTransactions);
+    const balance = applyCancelledFileBalance(file, computeFileBalance(file.fee_total, fileTransactions));
 
     // Also compute workshopFollowUp for dual-track office files with fundEnabled & workshopEstimate/budget
     let workshopFollowUp: any = undefined;

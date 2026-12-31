@@ -16,8 +16,11 @@ const PORTAL_TOKEN = 'portal-phase2-test-token-1234';
 
 function offsetIsoDate(daysOffset: number): string {
   const d = new Date();
-  d.setUTCDate(d.getUTCDate() + daysOffset);
-  return d.toISOString().split('T')[0];
+  d.setDate(d.getDate() + daysOffset);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 async function apiReq(

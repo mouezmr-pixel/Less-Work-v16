@@ -161,6 +161,8 @@ export function registerPortalRoutes(app: Express): void {
         kind: file.kind,
         serviceType: file.serviceType,
         status: file.status,
+        closeReason: file.closeReason,
+        isCancelled,
         currentStep,
         projectProgress,
         propertyId: file.propertyId,
