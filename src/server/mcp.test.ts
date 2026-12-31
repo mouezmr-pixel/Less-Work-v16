@@ -105,3 +105,40 @@ test('bad input is refused before it reaches the API', async () => {
   assert.ok((await call('get_file', { fileId: '..' })).error);
   assert.ok((await call('add_client', { name: 'x' })).error);
 });
+
+test('personal links: manager grants, the account creates its link, and it can be revoked', async () => {
+  const login = async (username: string, password: string) =>
+    ((await (await post({ username, password }, '/api/auth/login')).json()) as any).token as string;
+  const api = (session: string, method: string, path: string, body?: unknown) =>
+    fetch(base + path, { method, headers: { Authorization: `Bearer ${session}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const boss = await login(process.env.MCP_USERNAME!, process.env.MCP_PASSWORD!);
+  assert.ok((await api(boss, 'POST', '/api/users', { username: 'viewer1', displayName: 'V', role: 'viewer', password: 'ViewerPass2026!' })).ok);
+  const staff = await login('viewer1', 'ViewerPass2026!');
+  const id = db.get().users.find((u) => u.username === 'viewer1')!.id;
+
+  assert.equal((await api(staff, 'POST', '/api/mcp/me/link')).status, 403, 'not enabled yet');
+  assert.equal((await api(staff, 'PUT', `/api/mcp/users/${id}`, { enabled: true, groups: ['read'] })).status, 403, 'manager only');
+  assert.equal((await api(staff, 'PUT', '/api/mcp/policy', { on: false })).status, 403);
+  assert.ok((await api(boss, 'PUT', `/api/mcp/users/${id}`, { enabled: true, groups: ['read', 'payments', 'users'] })).ok);
+  const { path } = (await (await api(staff, 'POST', '/api/mcp/me/link')).json()) as any;
+
+  const list = async () => {
+    const r = await post({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, path);
+    return r.status === 200 ? ((await r.json()) as any).result.tools.map((t: any) => t.name as string) : r.status;
+  };
+  const names = (await list()) as string[];
+  assert.ok(names.includes('list_clients'));
+  assert.ok(!names.includes('record_payment'), 'role ceiling: a viewer only reads');
+  const read = await post({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_clients' } }, path);
+  assert.ok(!((await read.json()) as any).result.isError);
+
+  await api(boss, 'PUT', '/api/mcp/policy', { allowed: ['get_file'] });
+  assert.deepEqual(await list(), ['get_file']);
+  await api(boss, 'PUT', '/api/mcp/policy', { on: false });
+  assert.equal(await list(), 404);
+  await api(boss, 'PUT', '/api/mcp/policy', { on: true });
+  await api(boss, 'PUT', `/api/mcp/users/${id}`, { enabled: false, groups: ['read'] });
+  assert.equal(await list(), 404);
+  await api(boss, 'PUT', `/api/mcp/users/${id}`, { enabled: true, groups: ['read'] });
+  assert.equal(await list(), 404, 're-enabling does not revive the old link');
+});

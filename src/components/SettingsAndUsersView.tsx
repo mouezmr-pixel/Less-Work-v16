@@ -8,6 +8,7 @@ import {
   LockKey,
   Database,
   ShieldCheck,
+  PlugsConnected,
   UserCircle,
   ChartLineUp,
   ListNumbers,
@@ -93,7 +94,7 @@ export const SettingsAndUsersView: React.FC<SettingsAndUsersViewProps> = ({
     'my_account',
   ];
 
-  const validStaffTabs = ['marketing', 'my_account'];
+  const validStaffTabs = ['marketing', 'mcp', 'my_account'];
 
   const resolveTab = (requested?: string): string => {
     if (!isManager) {
@@ -200,7 +201,7 @@ export const SettingsAndUsersView: React.FC<SettingsAndUsersViewProps> = ({
             {
               id: 'mcp',
               label: isFr ? 'Connexion IA (MCP)' : 'ربط الذكاء الاصطناعي',
-              icon: <Database className="w-4 h-4 shrink-0" />,
+              icon: <PlugsConnected className="w-4 h-4 shrink-0" />,
             },
             {
               id: 'audit',
@@ -224,6 +225,11 @@ export const SettingsAndUsersView: React.FC<SettingsAndUsersViewProps> = ({
         {
           title: isFr ? 'Cabinet & Marketing' : 'المكتب والتسويق',
           items: [
+            {
+              id: 'mcp',
+              label: isFr ? 'Connexion IA (MCP)' : 'ربط الذكاء الاصطناعي',
+              icon: <PlugsConnected className="w-4 h-4 shrink-0" />,
+            },
             {
               id: 'marketing',
               label: t.settings.tabMarketing,
@@ -403,7 +409,7 @@ export const SettingsAndUsersView: React.FC<SettingsAndUsersViewProps> = ({
             />
           )}
 
-          {selectedTab === 'mcp' && isManager && <McpTab isFr={isFr} />}
+          {selectedTab === 'mcp' && <McpTab isFr={isFr} />}
 
           {selectedTab === 'audit' && (
             <AuditLogTab
