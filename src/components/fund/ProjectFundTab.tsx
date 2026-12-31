@@ -29,6 +29,7 @@ import { navigate } from '../../router.tsx';
 import {
   computeChapterAnalytics,
   computeOwnerDepositsTimeline,
+  ownerRefundable,
 } from '../../utils/fund.ts';
 import { computeProjectProgress } from '../../utils/progress.ts';
 import { useToast } from '../ui/Toast.tsx';
@@ -826,7 +827,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
         isOpen={isOwnerRefundModalOpen}
         onClose={() => setIsOwnerRefundModalOpen(false)}
         fileId={file.id}
-        actualCashInFund={Math.max(0, summary.actualCashInFund - (summary.totalRemainingPayables || 0))}
+        actualCashInFund={ownerRefundable(summary)}
         onSuccess={async () => {
           await Promise.all([loadData(), Promise.resolve(onRefresh())]);
         }}

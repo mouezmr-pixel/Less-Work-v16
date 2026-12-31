@@ -7,7 +7,7 @@ import { Client } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { buildWorkshopStorySnapshot } from '../../utils/fund.ts';
 import { sanitizeDocumentForApi } from '../documents.ts';
-import { computePortalWorkflowStep, isOfficeAccountEnabled } from '../../utils/rules.ts';
+import { computePortalWorkflowStep, isCancelledFile, isOfficeAccountEnabled } from '../../utils/rules.ts';
 import { sendDocumentBinary, recordClientTaskAction } from './shared.ts';
 
 // -------------------------------------------------------------
@@ -128,9 +128,11 @@ export function registerPortalRoutes(app: Express): void {
 
       const fileTxs = data.transactions.filter((t) => t.fileId === file.id);
       const balance = computeFileBalance(file.fee_total, fileTxs);
+      const isCancelled = isCancelledFile(file);
+      const effectiveRemaining = isCancelled ? 0 : balance.remainingBalance;
       const dueInfo =
-        file.status !== 'closed' && balance.remainingBalance > 0 && file.paymentDueDate
-          ? getPaymentDueStatus(balance.remainingBalance, file.paymentDueDate)
+        !isCancelled && file.status !== 'closed' && effectiveRemaining > 0 && file.paymentDueDate
+          ? getPaymentDueStatus(effectiveRemaining, file.paymentDueDate)
           : null;
       const exposeDueReminder =
         dueInfo && (dueInfo.status === 'upcoming_3d' || dueInfo.status === 'due_today' || dueInfo.status === 'overdue');
@@ -159,6 +161,8 @@ export function registerPortalRoutes(app: Express): void {
         kind: file.kind,
         serviceType: file.serviceType,
         status: file.status,
+        closeReason: file.closeReason,
+        isCancelled,
         currentStep,
         projectProgress,
         propertyId: file.propertyId,
@@ -175,8 +179,8 @@ export function registerPortalRoutes(app: Express): void {
               financialSummary: {
                 agreedFee: balance.agreedFee,
                 totalPaid: balance.totalPaid,
-                remainingBalance: balance.remainingBalance,
-                isFullySettled: balance.isFullySettled,
+                remainingBalance: effectiveRemaining,
+                isFullySettled: isCancelled ? true : balance.isFullySettled,
                 ...(exposeDueReminder
                   ? {
                       paymentDueDate: file.paymentDueDate,

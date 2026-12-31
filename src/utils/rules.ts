@@ -3,6 +3,7 @@
  */
 
 import { formatMoneyLTR } from './format.ts';
+import type { BalanceSummary } from './money.ts';
 import type { AppLanguage } from '../i18n/types.ts';
 import type { PermitStatus } from '../types/index.ts';
 
@@ -236,6 +237,18 @@ export function isCancelledFile(
 ): boolean {
   if (!file || file.status !== 'closed') return false;
   return Boolean(file.closeReason && file.closeReason !== 'completed');
+}
+
+export function applyCancelledFileBalance(
+  file: { status?: string; closeReason?: string } | null | undefined,
+  balance: BalanceSummary
+): BalanceSummary {
+  if (!isCancelledFile(file)) return balance;
+  return {
+    ...balance,
+    remainingBalance: 0,
+    isFullySettled: true,
+  };
 }
 
 export function isDisputedFile(

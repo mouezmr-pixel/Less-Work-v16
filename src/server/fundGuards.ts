@@ -77,10 +77,8 @@ export function depositLeavesDeficit(
   return a < 0 && a < b ? a : null;
 }
 
-/** Cash that may be handed back to the owner: never the money still owed to suppliers. */
-export function ownerRefundable(summary: FundSummary): number {
-  return Math.max(0, summary.actualCashInFund - (summary.totalRemainingPayables || 0));
-}
+/** Cash that may be handed back to the owner: never the money still owed to suppliers or earned office fees. */
+export { ownerRefundable } from '../utils/fund.ts';
 
 /** Closed and dispute-frozen files only accept money settlement: no new purchases, no rewriting. */
 export function lockedFileError(file: Pick<FileItem, 'status'>): string | null {

@@ -743,29 +743,29 @@ describe('Comprehensive Field-Tested Upgrade & Financial Accounting Audit', () =
       },
     });
 
-    // Refund exceeding actualCashInFund (2,000,000) MUST be rejected (400)
+    // Refund exceeding ownerRefundable (1,550,000 after reserving 450,000 unwithdrawn fee) MUST be rejected (400)
     const badRefund = await apiReq(`/api/files/${wrkFile.id}/fund/owner-refunds`, {
       method: 'POST',
       token: mgrToken,
-      body: { amountMinor: 2_500_000, date: '2026-04-16', description: 'إرجاع مبالغ فيه' },
+      body: { amountMinor: 2_000_000, date: '2026-04-16', description: 'إرجاع مبالغ فيه' },
     });
     assert.equal(badRefund.status, 400);
 
-    // Refund exact 2,000,000 surplus -> zeroes actualCashInFund without affecting E or accruedOfficeFee
+    // Refund exact 1,550,000 surplus -> leaves 450,000 reserved for accruedOfficeFee without affecting E
     const okRefund = await apiReq(`/api/files/${wrkFile.id}/fund/owner-refunds`, {
       method: 'POST',
       token: finToken,
-      body: { amountMinor: 2_000_000, date: '2026-04-16', description: 'إرجاع فائض السيولة للمالك' },
+      body: { amountMinor: 1_550_000, date: '2026-04-16', description: 'إرجاع فائض السيولة للمالك' },
     });
     assert.equal(okRefund.status, 201);
 
     const fundAfterRefund = await (await apiReq(`/api/files/${wrkFile.id}/fund`, { token: mgrToken })).json();
     assert.equal(fundAfterRefund.summary.grossDeposits, 5_000_000);
-    assert.equal(fundAfterRefund.summary.ownerRefunds, 2_000_000);
-    assert.equal(fundAfterRefund.summary.totalDeposits, 3_000_000);
+    assert.equal(fundAfterRefund.summary.ownerRefunds, 1_550_000);
+    assert.equal(fundAfterRefund.summary.totalDeposits, 3_450_000);
     assert.equal(fundAfterRefund.summary.constructionExpenses, 3_000_000);
     assert.equal(fundAfterRefund.summary.accruedOfficeFee, 450_000);
-    assert.equal(fundAfterRefund.summary.actualCashInFund, 0);
+    assert.equal(fundAfterRefund.summary.actualCashInFund, 450_000);
 
     // Deposit allocation math: E_alloc + F_alloc === D_net
     const alloc = computeDepositAllocation(5_000_000, 15, 3_000_000, 450_000, 0);

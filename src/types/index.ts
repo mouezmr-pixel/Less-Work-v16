@@ -588,11 +588,10 @@ export interface ClientFileDetailData {
     agreedFee: number;
     paid: number;
     remaining: number;
-    nextPayment?: {
-      title: string;
-      amount: number;
-      dueNote?: string;
-    };
+    paymentDueDate?: string;
+    paymentDueStatus?: string;
+    paymentDueLabel?: string;
+    daysUntilDue?: number;
     payments: {
       id: string;
       amountMinor: number;

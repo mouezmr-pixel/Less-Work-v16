@@ -16,11 +16,10 @@ interface Props {
     agreedFee: number;
     paid: number;
     remaining: number;
-    nextPayment?: {
-      title: string;
-      amount: number;
-      dueNote?: string;
-    };
+    paymentDueDate?: string;
+    paymentDueStatus?: string;
+    paymentDueLabel?: string;
+    daysUntilDue?: number;
     payments: {
       id: string;
       amountMinor: number;
@@ -173,13 +172,14 @@ export const ClientMeFinancialSection: React.FC<Props> = ({
             </div>
           )}
 
-          {financial.nextPayment && (
-            <div className="p-3 rounded-lg bg-[var(--brand-soft)] border border-[var(--line)] flex items-center justify-between text-xs">
+          {financial.remaining > 0 && financial.paymentDueDate && (
+            <div className="p-3 rounded-lg bg-[var(--brand-soft)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-bold text-[var(--brand-soft-ink)]">
-                {financial.nextPayment.title}:
+                {financial.paymentDueLabel ||
+                  (isFr ? 'Échéance fixée par le bureau' : 'تاريخ الاستحقاق المحدد من المكتب')}
               </span>
               <span className="font-bold text-[var(--brand-soft-ink)]">
-                <Money amount={financial.nextPayment.amount} />
+                <DateText value={financial.paymentDueDate} />
               </span>
             </div>
           )}

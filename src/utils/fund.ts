@@ -737,6 +737,41 @@ export function computeFundSummary(
 }
 
 /**
+ * Cash that may be handed back to the owner:
+ * available = actualCashInFund - totalRemainingPayables - unwithdrawn office fees,
+ * recalculating accrued office fees after the refund when fees are based on owner_funds_received.
+ */
+export function ownerRefundable(summary: FundSummary): number {
+  const payables = summary.totalRemainingPayables || 0;
+  const maxByCash = Math.max(0, Math.floor(summary.actualCashInFund - payables));
+  if (maxByCash === 0) return 0;
+
+  if (summary.feeMethod === 'percentage' && summary.feeBasis === 'owner_funds_received') {
+    const rate = Math.max(0, Math.min(100, summary.supervisionRatePercent || 0));
+    const minDeferredAllowed = Math.min(0, summary.deferredOfficeFee || 0);
+    const canRefund = (amount: number): boolean => {
+      const remainingDeposits = Math.max(0, summary.totalDeposits - amount);
+      const newAccruedFee = roundHalfUp((remainingDeposits * rate) / 100);
+      const newDeferredFee = newAccruedFee - summary.withdrawnOfficeFee;
+      if (newDeferredFee < minDeferredAllowed) return false;
+      const newCash = summary.actualCashInFund - amount;
+      return newCash - payables - Math.max(0, newDeferredFee) >= 0;
+    };
+    if (!canRefund(0)) return 0;
+    let lo = 0;
+    let hi = maxByCash;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi + 1) / 2);
+      if (canRefund(mid)) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  return Math.max(0, maxByCash - Math.max(0, summary.deferredOfficeFee || 0));
+}
+
+/**
  * Computes numbered chapter analytics ranked descending by subtotal,
  * including labor vs materials split, % of total spent, largest item, and item shares.
  */
