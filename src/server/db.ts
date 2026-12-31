@@ -30,6 +30,8 @@ import { PostgresStore } from './storage/PostgresStore.ts';
 export interface AppDatabase {
   /** Fingerprint (SHA-256) of the last env-based manager recovery that was applied: makes it one-shot. */
   recoveryFingerprint?: string;
+  /** MCP office policy and per-account access (see mcpAccess.ts). */
+  mcp?: import('./mcpAccess.ts').McpConfig;
   settings: Settings;
   users: User[];
   sessions: SessionRecord[];
@@ -684,6 +686,8 @@ export class DatabaseStore {
     // 2) A restored backup carries the sessions / users / password hashes of its own time.
     //    Never resurrect old sessions (e.g. ones that were revoked after the backup was taken).
     this.data.sessions = [];
+    // Same for personal MCP links: a backup must not bring a revoked link back to life.
+    for (const access of Object.values(this.data.mcp?.users ?? {})) delete access.tokenHash;
     this.save();
 
     this.logAudit(
