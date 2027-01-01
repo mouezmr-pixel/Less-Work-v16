@@ -240,6 +240,8 @@ export function registerMeRoutes(app: Express): void {
         kind: file.kind,
         serviceType: file.serviceType,
         status: file.status,
+        closeReason: file.closeReason,
+        isCancelled,
         currentStep,
         projectProgress,
         permitTracking,

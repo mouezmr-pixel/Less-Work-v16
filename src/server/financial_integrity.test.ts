@@ -532,4 +532,134 @@ describe('Review follow-up', () => {
     });
     assert.equal(woRes.status, 400);
   });
+
+  test('Item 5: architect cannot create a file with a discount', async () => {
+    const r = await api(
+      'POST',
+      '/api/files',
+      {
+        clientName: 'زبون تخفيض',
+        clientPhone: '0550998877',
+        propertyAddress: 'الوادي',
+        area_m2: 100,
+        kind: 'office',
+        pricingMode: 'per_m2',
+        price_per_m2: 1000,
+        discountType: 'percent',
+        discountValue: 100,
+      },
+      'architect'
+    );
+    assert.equal(r.status, 403);
+  });
+
+  test('Item 6: tax settings cannot change after a payment is recorded', async () => {
+    const f = await office();
+    assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 50_000, date: D })).status, 201);
+    const r = await api('PATCH', `/api/files/${f.id}`, { taxEnabled: true, taxRate: 19 });
+    assert.equal(r.status, 400);
+  });
+
+  test('Item 7: office payment rejected when office account is disabled or fee is empty', async () => {
+    const w = await workshop();
+    const r = await api('POST', `/api/files/${w.id}/payments`, { amount: 100_000, date: D });
+    assert.equal(r.status, 400);
+  });
+
+  test('Item 8: closed/cancelled file blocks new fund deposits and office direct costs, while owner refund remains allowed', async () => {
+    const w = await workshop();
+    await deposit(w.id, 100_000);
+    const cancel = await api('PATCH', `/api/files/${w.id}`, {
+      status: 'closed',
+      closeReason: 'project_stopped',
+      acknowledgeFundBalances: true,
+    });
+    assert.equal(cancel.status, 200);
+    assert.equal((await deposit(w.id, 50_000)).status, 400);
+    assert.equal(
+      (await api('POST', `/api/files/${w.id}/office-costs`, { title: 'طباعة', amount: 5_000, date: D })).status,
+      400
+    );
+    assert.equal(
+      (await api('POST', `/api/files/${w.id}/fund/owner-refunds`, { amount: 100_000, date: D, description: 'تصفية' }))
+        .status,
+      201
+    );
+  });
+
+  test('Item 9: cannot reduce fee below paid + writeOff without reversing write-off first', async () => {
+    const f = await office(); // 100,000
+    assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 60_000, date: D })).status, 201);
+    assert.equal(
+      (
+        await api('POST', `/api/files/${f.id}/finance/write-off`, {
+          amount: 40_000,
+          settlementKind: 'bad_debt',
+          note: 'شطب',
+        })
+      ).status,
+      201
+    );
+    const shrink = await api('PATCH', `/api/files/${f.id}`, {
+      price_per_m2: 700,
+      editReason: 'تخفيض',
+    });
+    assert.equal(shrink.status, 400);
+  });
+
+  test('Item 10: rejects invalid prices, blank name/phone, and infers fixed pricingMode from serviceSnapshot', async () => {
+    const neg = await api('POST', '/api/files', {
+      clientName: 'زبون',
+      clientPhone: '0550112233',
+      propertyAddress: 'الوادي',
+      area_m2: 100,
+      kind: 'office',
+      pricingMode: 'per_m2',
+      price_per_m2: -500,
+    });
+    assert.equal(neg.status, 400);
+
+    const comma = await api('POST', '/api/files', {
+      clientName: 'زبون',
+      clientPhone: '0550112233',
+      propertyAddress: 'الوادي',
+      area_m2: 100,
+      kind: 'office',
+      pricingMode: 'per_m2',
+      price_per_m2: '1,500',
+    });
+    assert.equal(comma.status, 400);
+
+    const blankName = await api('POST', '/api/files', {
+      clientName: '   ',
+      clientPhone: '0550112233',
+      propertyAddress: 'الوادي',
+      area_m2: 100,
+      kind: 'office',
+      pricingMode: 'per_m2',
+      price_per_m2: 1000,
+    });
+    assert.equal(blankName.status, 400);
+
+    const inferred = await api('POST', '/api/files', {
+      clientName: 'زبون جزافي',
+      clientPhone: '0550445566',
+      propertyAddress: 'الوادي',
+      area_m2: 100,
+      kind: 'office',
+      serviceSnapshot: { serviceName: 'دراسة جزافية', pricingMethod: 'fixed', value: 250_000 },
+      fixedFee: 250_000,
+    });
+    assert.equal(inferred.status, 201);
+    assert.equal(inferred.body.pricingMode, 'fixed');
+    assert.equal(inferred.body.fee_total, 250_000);
+  });
+
+  test('Cancelled file: GET /api/files/:id/finance returns remainingBalance 0', async () => {
+    const f = await office();
+    assert.equal((await api('PATCH', `/api/files/${f.id}`, { status: 'closed', closeReason: 'quote_rejected' })).status, 200);
+    const finRes = await api('GET', `/api/files/${f.id}/finance`);
+    assert.equal(finRes.status, 200);
+    assert.equal(finRes.body.balance.remainingBalance, 0);
+  });
 });

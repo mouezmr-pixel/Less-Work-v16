@@ -85,6 +85,9 @@ function getFileStatusSentence(file: any, lang: AppLanguage): string {
 
 function getNextStepText(file: any, lang: AppLanguage): string {
   const isFr = lang === 'fr';
+  if (file.isCancelled || isCancelledFile(file)) {
+    return isFr ? 'Dossier annulé' : 'ملغى';
+  }
   if (file.requiredFromClient && file.requiredFromClient.length > 0) {
     const pendingReq = file.requiredFromClient.find((r: any) => r.clientAction !== 'approved');
     if (pendingReq) return localizeSystemText(pendingReq.title, lang);
@@ -235,22 +238,28 @@ export const PortalFileCard: React.FC<PortalFileCardProps> = ({ file, token, onR
                 {file.kind === 'workshop' ? t.tracks.workshop : t.tracks.office}
               </Tag>
             </div>
-            <span className="text-xs text-[var(--mute)]">
-              {isFr ? 'Étape' : 'الخطوة'} <Num value={file.currentStep || 1} /> {isFr ? 'sur' : 'من'}{' '}
-              <Num value={5} />
-            </span>
+            {file.isCancelled || isCancelledFile(file) ? (
+              <Tag variant="bad">{isFr ? 'Annulé' : 'ملغى'}</Tag>
+            ) : (
+              <span className="text-xs text-[var(--mute)]">
+                {isFr ? 'Étape' : 'الخطوة'} <Num value={file.currentStep || 1} /> {isFr ? 'sur' : 'من'}{' '}
+                <Num value={5} />
+              </span>
+            )}
           </div>
 
           <h2 className="text-base sm:text-lg font-bold text-[var(--ink)] leading-snug">
             {file.title}
           </h2>
 
-          <div className="pt-2 pb-1 border-t border-[var(--line)]">
-            <PortalStepsBar
-              currentStep={file.currentStep || 1}
-              isWorkshop={file.kind === 'workshop'}
-            />
-          </div>
+          {!(file.isCancelled || isCancelledFile(file)) && (
+            <div className="pt-2 pb-1 border-t border-[var(--line)]">
+              <PortalStepsBar
+                currentStep={file.currentStep || 1}
+                isWorkshop={file.kind === 'workshop'}
+              />
+            </div>
+          )}
 
           {file.projectProgress && (
             <div className="p-3 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] space-y-1.5">

@@ -6,7 +6,7 @@ import { lockedFileError } from '../fundGuards.ts';
 import { computeFileBalance, toMinorUnits, isValidIsoDate, getAlgeriaTodayIso, TransactionRecord } from '../../utils/money.ts';
 import { OfficeDirectCost, OfficeDirectCostCategory } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
-import { isCancelledFile } from '../../utils/rules.ts';
+import { isCancelledFile, applyCancelledFileBalance, isOfficeAccountEnabled } from '../../utils/rules.ts';
 import { formatMoneyLTR } from '../../utils/format.ts';
 import {
   AuthenticatedRequest,
@@ -85,6 +85,17 @@ async function recordFileTransaction(req: AuthenticatedRequest, res: Response, o
   }
   if (file.status === 'closed') {
     return res.status(400).json({ error: lockedFileError(file) });
+  }
+  if (
+    file.officeAccountEnabled === false ||
+    file.fee_total === null ||
+    file.fee_total === undefined ||
+    file.fee_total <= 0 ||
+    (!isOfficeAccountEnabled(file) && file.officeAccountEnabled !== undefined)
+  ) {
+    return res.status(400).json({
+      error: 'لا يمكن تسجيل دفعة مكتب: حساب أتعاب المكتب غير مفعّل أو الأتعاب غير محددة',
+    });
   }
 
   const txType = type === undefined || type === null || type === '' ? 'payment' : type;
@@ -172,7 +183,7 @@ export function registerFinanceRoutes(app: Express): void {
       if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
 
       const transactions = data.transactions.filter((t) => t.fileId === file.id);
-      const balance = computeFileBalance(file.fee_total, transactions);
+      const balance = applyCancelledFileBalance(file, computeFileBalance(file.fee_total, transactions));
 
       res.json({
         feeTotal: file.fee_total,
@@ -511,6 +522,8 @@ export function registerFinanceRoutes(app: Express): void {
       const data = db.get();
       const file = data.files.find((f) => f.id === req.params.id);
       if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
+      const locked = lockedFileError(file);
+      if (locked) return res.status(400).json({ error: locked });
 
       const { date, category, title, amount, note } = req.body;
       const validCategories: OfficeDirectCostCategory[] = [
