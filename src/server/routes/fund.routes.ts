@@ -374,6 +374,13 @@ export function registerFundRoutes(app: Express): void {
       let { voucherNo } = req.body;
       let workerId = rawWorkerId;
 
+      if (rawQuantity !== undefined && rawQuantity !== '' && (!Number.isFinite(Number(rawQuantity)) || Number(rawQuantity) <= 0)) {
+        return res.status(400).json({ error: 'الكمية يجب أن تكون رقماً موجباً أكبر من الصفر' });
+      }
+      if (rawUnitPrice !== undefined && rawUnitPrice !== '' && (!Number.isFinite(Number(rawUnitPrice)) || Number(rawUnitPrice) <= 0)) {
+        return res.status(400).json({ error: 'سعر الوحدة يجب أن يكون رقماً موجباً أكبر من الصفر' });
+      }
+
       const parsedQty =
         rawQuantity !== undefined && rawQuantity !== '' && !isNaN(Number(rawQuantity))
           ? Number(rawQuantity)
@@ -701,6 +708,13 @@ export function registerFundRoutes(app: Express): void {
         return res.status(400).json({ error: 'صورة الوصل غير صالحة (jpeg/png/webp حتى ~500KB)' });
       }
 
+      if (rawQuantity !== undefined && rawQuantity !== '' && (!Number.isFinite(Number(rawQuantity)) || Number(rawQuantity) <= 0)) {
+        return res.status(400).json({ error: 'الكمية يجب أن تكون رقماً موجباً أكبر من الصفر' });
+      }
+      if (rawUnitPrice !== undefined && rawUnitPrice !== '' && (!Number.isFinite(Number(rawUnitPrice)) || Number(rawUnitPrice) <= 0)) {
+        return res.status(400).json({ error: 'سعر الوحدة يجب أن يكون رقماً موجباً أكبر من الصفر' });
+      }
+
       const parsedQty =
         rawQuantity !== undefined && rawQuantity !== '' && !isNaN(Number(rawQuantity))
           ? Number(rawQuantity)
@@ -846,6 +860,25 @@ export function registerFundRoutes(app: Express): void {
           exceedsFund = summaryAfterReversal.actualCashInFund - newAmountMinor < 0;
         }
 
+        const nextQuantity = parsedQty !== undefined && parsedQty > 0 ? parsedQty : orig.quantity || 1;
+        const nextUnitPrice =
+          parsedUnitPrice !== undefined && parsedUnitPrice > 0 ? parsedUnitPrice : orig.unitPrice;
+        let nextAgreedTotalAmount = meaning.agreedTotalAmount;
+        if (meaning.isCreditPurchase) {
+          if (
+            (parsedQty !== undefined || parsedUnitPrice !== undefined) &&
+            nextUnitPrice !== undefined &&
+            nextUnitPrice > 0
+          ) {
+            nextAgreedTotalAmount = toMinorUnits(nextQuantity * nextUnitPrice);
+          } else if (req.body.agreedTotalAmount !== undefined && req.body.agreedTotalAmount !== '') {
+            nextAgreedTotalAmount = toMinorUnits(req.body.agreedTotalAmount);
+          }
+          if (!nextAgreedTotalAmount || nextAgreedTotalAmount <= 0) {
+            return res.status(400).json({ error: 'يجب أن يكون المبلغ الكلي للسلعة أو الاتفاق أكبر من الصفر' });
+          }
+        }
+
         correctedEntry = {
           id: `fund-${orig.type === 'refund' ? 'ref' : 'exp'}-${nowTs + 1}-${crypto.randomBytes(3).toString('hex')}`,
           fileId: file.id,
@@ -855,8 +888,8 @@ export function registerFundRoutes(app: Express): void {
           chapterCode: resolvedChapter.code,
           costType: resolvedCostType,
           unit: rawUnit !== undefined ? String(rawUnit).trim() || 'ج' : orig.unit || 'ج',
-          quantity: parsedQty !== undefined && parsedQty > 0 ? parsedQty : orig.quantity || 1,
-          unitPrice: parsedUnitPrice !== undefined && parsedUnitPrice > 0 ? parsedUnitPrice : orig.unitPrice,
+          quantity: nextQuantity,
+          unitPrice: nextUnitPrice,
           amountMinor: newAmountMinor,
           date: cleanDate,
           description: cleanDesc,
@@ -864,7 +897,7 @@ export function registerFundRoutes(app: Express): void {
           workerId: nextWorkerId,
           exceedsFund: orig.type === 'expense' ? exceedsFund : false,
           ...(meaning.isCreditPurchase
-            ? { isCreditPurchase: true, agreedTotalAmount: meaning.agreedTotalAmount }
+            ? { isCreditPurchase: true, agreedTotalAmount: nextAgreedTotalAmount }
             : {}),
           ...(meaning.settlementOfEntryId ? { settlementOfEntryId: meaning.settlementOfEntryId } : {}),
           correctedFromEntryId: orig.id,

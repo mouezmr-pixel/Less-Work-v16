@@ -662,4 +662,57 @@ describe('Review follow-up', () => {
     assert.equal(finRes.status, 200);
     assert.equal(finRes.body.balance.remainingBalance, 0);
   });
+
+  test('correcting a credit purchase updates agreedTotalAmount from quantity * unitPrice, keeps settlements linked, preserves audit trail, and rejects below paid', async () => {
+    const w = await workshop();
+    await deposit(w.id, 500_000);
+
+    // 1. Credit purchase: 100 * 900 = 90,000, paid 20,000 on day 1
+    const buy = await expense(w.id, 20_000, {
+      workerId,
+      quantity: 100,
+      unitPrice: 900,
+      isCreditPurchase: true,
+      agreedTotalAmount: 90_000,
+    });
+    assert.equal(buy.status, 201);
+
+    // 2. Partial settlement of 30,000 (total paid = 50,000, remaining = 40,000)
+    const settle = await expense(w.id, 30_000, { settlementOfEntryId: buy.body.id });
+    assert.equal(settle.status, 201);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 40_000);
+
+    // 3. Reject correction where new qty * unitPrice (40 * 1,000 = 40,000) < already paid (50,000)
+    const tooSmall = await correct(w.id, buy.body.id, 20_000, {
+      quantity: 40,
+      unitPrice: 1_000,
+    });
+    assert.equal(tooSmall.status, 400);
+    assert.ok(String(tooSmall.body.error || '').includes('يتجاوز'));
+
+    // 4. Valid correction: change qty to 120 and unitPrice to 1,000 -> new total = 120,000
+    const corr = await correct(w.id, buy.body.id, 20_000, {
+      quantity: 120,
+      unitPrice: 1_000,
+    });
+    assert.equal(corr.status, 201);
+    assert.equal(corr.body.corrected.agreedTotalAmount, 120_000);
+    assert.equal(corr.body.corrected.quantity, 120);
+    assert.equal(corr.body.corrected.unitPrice, 1_000);
+
+    // Original entry is NOT deleted (append-only reversal + new entry)
+    const fileEntries = db.get().fundEntries.filter((e) => e.fileId === w.id);
+    const oldEntry = fileEntries.find((e) => e.id === buy.body.id);
+    assert.ok(oldEntry);
+    assert.equal(oldEntry.isVoidedPair, true);
+    assert.equal(oldEntry.correctedToEntryId, corr.body.corrected.id);
+    assert.ok(fileEntries.some((e) => e.type === 'reversal' && e.reversalOfId === buy.body.id));
+
+    // Previous settlement stays attached to the new corrected entry
+    const sAfter = await summary(w.id);
+    assert.equal(sAfter.totalRemainingPayables, 70_000);
+    assert.equal(sAfter.entryDebtStatus[corr.body.corrected.id].agreedTotalAmount, 120_000);
+    assert.equal(sAfter.entryDebtStatus[corr.body.corrected.id].paidOnCommitment, 50_000);
+    assert.equal(sAfter.entryDebtStatus[corr.body.corrected.id].remainingOnCommitment, 70_000);
+  });
 });
