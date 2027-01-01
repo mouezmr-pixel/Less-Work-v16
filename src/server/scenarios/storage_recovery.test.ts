@@ -399,7 +399,7 @@ describe('L. تعذّر الكتابة على القرص (المخزن المح�
 describe('O. أداة استرجاع كلمة مرور المسير من سطر الأوامر', () => {
   const run = (file: string, limit: string) =>
     spawnSync('bash', ['-c', `ulimit -f ${limit}; exec node --import tsx src/server/scripts/reset-password.ts -u boss -p 'Recovered2026!'`], {
-      env: { ...process.env, DATA_FILE: file, NODE_ENV: 'test', SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '' },
+      env: { ...process.env, DATA_FILE: file, NODE_ENV: 'test', SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '', NODE_V8_COVERAGE: '' }, // the size limit would cut the coverage file too
       encoding: 'utf-8',
     });
   const officeFile = () => {

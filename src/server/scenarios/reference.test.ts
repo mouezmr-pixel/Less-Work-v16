@@ -3,6 +3,8 @@ import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { db } from '../db.ts';
 import { calculateWorkshopMonths } from '../../utils/services.ts';
+import { integerToArabicWords } from '../../utils/tafqeet.ts';
+import { integerToFrenchWords } from '../../utils/tafqeetFr.ts';
 import {
   setupScenarioServer, ok, office, workshop, pay, finance, fund, deposit, expense, withdraw, ownerRefund, stored, dayOffset, userId, D,
 } from './harness.ts';
@@ -241,6 +243,60 @@ describe('S. مراجعة حسابية مستقلة', () => {
     assert.deepEqual(await where(), [0, 70_000]);
     await ok('POST', `/api/files/${f.id}/dispute-reopen`, { resolutionNote: 'صلح' });
     assert.deepEqual(await where(), [70_000, 0]);
+  });
+
+  test('S-11 المبلغ بالحروف على الوصولات: قراءته تعيد الرقم نفسه، بالعربية والفرنسية', () => {
+    const arabic: Record<string, number> = {
+      واحد: 1, اثنان: 2, اثنا: 2, أحد: 1, ثلاثة: 3, أربعة: 4, خمسة: 5, ستة: 6, سبعة: 7, ثمانية: 8, تسعة: 9, عشرة: 10, عشر: 10,
+      عشرون: 20, ثلاثون: 30, أربعون: 40, خمسون: 50, ستون: 60, سبعون: 70, ثمانون: 80, تسعون: 90,
+      مائة: 100, مائتان: 200, ثلاثمائة: 300, أربعمائة: 400, خمسمائة: 500, ستمائة: 600, سبعمائة: 700, ثمانمائة: 800, تسعمائة: 900,
+    };
+    const scales: Record<string, [number, number?]> = {
+      ألف: [1e3], آلاف: [1e3], ألفان: [1e3, 2], مليون: [1e6], ملايين: [1e6], مليونان: [1e6, 2], مليار: [1e9], مليارات: [1e9], ملياران: [1e9, 2],
+    };
+    const readArabic = (words: string) => {
+      let total = 0;
+      let group = 0;
+      for (const raw of words.split(' ')) {
+        const w = raw in arabic || raw in scales ? raw : raw.replace(/^و/, '');
+        if (w in scales) {
+          total += (scales[w][1] ?? (group || 1)) * scales[w][0];
+          group = 0;
+        } else {
+          assert.ok(w in arabic, `unknown word ${w} in ${words}`);
+          group += arabic[w];
+        }
+      }
+      return total + group;
+    };
+    const french: Record<string, number> = {
+      un: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12, treize: 13, quatorze: 14,
+      quinze: 15, seize: 16, vingt: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60,
+    };
+    const readFrench = (words: string) => {
+      let total = 0;
+      let group = 0;
+      for (const raw of words.split(/[ -]/).filter((w) => w !== 'et')) {
+        const w = raw.replace(/^(vingt|cent|million|milliard)s$/, '$1');
+        if (w === 'mille' || w === 'million' || w === 'milliard') {
+          total += (group || 1) * { mille: 1e3, million: 1e6, milliard: 1e9 }[w];
+          group = 0;
+        } else if (w === 'cent') group = (group || 1) * 100;
+        else if (w === 'vingt' && group % 100 === 4) group += 76; // quatre-vingt
+        else {
+          assert.ok(w in french, `unknown word ${w} in ${words}`);
+          group += french[w];
+        }
+      }
+      return total + group;
+    };
+    const rnd = random(3);
+    const values = Array.from({ length: 1100 }, (_, i) => i + 1);
+    for (let i = 0; i < 4000; i++) values.push(1 + Math.floor(10 ** (rnd() * 9.9)));
+    for (const v of values) {
+      assert.equal(readArabic(integerToArabicWords(v)), v, integerToArabicWords(v));
+      assert.equal(readFrench(integerToFrenchWords(v)), v, integerToFrenchWords(v));
+    }
   });
 
   describe('السلوك الحالي للافتراضات التي تنتظر التأكيد', () => {

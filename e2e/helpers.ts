@@ -8,12 +8,60 @@ export interface E2EServer {
   baseUrl: string;
   passwords: Record<string, string>;
   portalToken: string;
+  /** What is on disk right now. */
+  stored: () => any;
+  /** Stops the process without warning and starts it again on the same data. */
+  restart: () => Promise<void>;
   stop: () => Promise<void>;
 }
 
 /** Starts the real server with a throw-away database seeded with demo data (random passwords printed once). */
 export async function startServer(port: number): Promise<E2EServer> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lesswork-e2e-'));
+  const dataFile = path.join(dir, 'db.json');
+  const baseUrl = `http://localhost:${port}`;
+  const first = await launch(port, dir);
+  let child = first.child;
+  const kill = (signal: NodeJS.Signals) => {
+    try {
+      process.kill(-child.pid!, signal);
+    } catch {
+      child.kill(signal);
+    }
+  };
+
+  const passwords: Record<string, string> = {};
+  for (const role of ['manager', 'architect', 'workshop', 'finance', 'viewer']) {
+    const m = first.output.match(new RegExp(`\\n\\s+${role}:\\s+(\\S+)`));
+    if (m) passwords[role] = m[1];
+  }
+  const portalToken = first.output.match(/portal \(Brahimi\):\s+(\S+)/)?.[1] ?? '';
+
+  return {
+    baseUrl,
+    passwords,
+    portalToken,
+    stored: () => JSON.parse(fs.readFileSync(dataFile, 'utf-8')),
+    restart: async () => {
+      const gone = new Promise((resolve) => child.once('exit', resolve));
+      kill('SIGKILL');
+      await gone;
+      child = (await launch(port, dir)).child;
+    },
+    stop: async () => {
+      kill('SIGTERM');
+      // the server may still be flushing its last write: wait a moment and retry, never fail the run for a temp folder
+      await new Promise((r) => setTimeout(r, 400));
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch {
+        /* leftover temp files are harmless */
+      }
+    },
+  };
+}
+
+async function launch(port: number, dir: string): Promise<{ child: ChildProcess; output: string }> {
   let output = '';
   const child: ChildProcess = spawn(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'server.ts', '--port', String(port)], {
     env: {
@@ -43,32 +91,7 @@ export async function startServer(port: number): Promise<E2EServer> {
     await new Promise((r) => setTimeout(r, 500));
   }
 
-  const passwords: Record<string, string> = {};
-  for (const role of ['manager', 'architect', 'workshop', 'finance', 'viewer']) {
-    const m = output.match(new RegExp(`\\n\\s+${role}:\\s+(\\S+)`));
-    if (m) passwords[role] = m[1];
-  }
-  const portalToken = output.match(/portal \(Brahimi\):\s+(\S+)/)?.[1] ?? '';
-
-  return {
-    baseUrl,
-    passwords,
-    portalToken,
-    stop: async () => {
-      try {
-        process.kill(-child.pid!, 'SIGTERM');
-      } catch {
-        child.kill('SIGTERM');
-      }
-      // the server may still be flushing its last write: wait a moment and retry, never fail the run for a temp folder
-      await new Promise((r) => setTimeout(r, 400));
-      try {
-        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        /* leftover temp files are harmless */
-      }
-    },
-  };
+  return { child, output };
 }
 
 export async function launchBrowser(): Promise<Browser> {

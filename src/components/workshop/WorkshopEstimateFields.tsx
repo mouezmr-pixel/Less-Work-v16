@@ -2,7 +2,7 @@ import React from 'react';
 import { Field, Input } from '../ui/Field.tsx';
 import { MoneyInputHint } from '../ui/MoneyInputHint.tsx';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
-import { formatMillionsCentimes, formatNumber } from '../../utils/format.ts';
+import { formatMillionsCentimes, formatNumber, formatAreaNumber } from '../../utils/format.ts';
 
 export interface WorkshopEstimateFieldsProps {
   idPrefix: string;
@@ -194,7 +194,7 @@ export const WorkshopEstimateFields: React.FC<WorkshopEstimateFieldsProps> = ({
             {isFr ? '1. Coût estimé des travaux' : '1. تكلفة الأشغال المقدرة'}
             {mode === 'per_m2' && areaNum > 0 && cpm2Num > 0 && (
               <span className="text-xs text-[var(--mute)] ms-1 font-mono" dir="ltr">
-                ({formatNumber(areaNum)} × {formatNumber(cpm2Num)})
+                ({formatAreaNumber(areaNum)} × {formatNumber(cpm2Num)})
               </span>
             )}
           </span>

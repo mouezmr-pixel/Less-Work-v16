@@ -162,15 +162,20 @@ export function formatMoneyLTR(
   return includeSymbol ? `${numStr} ${lang === 'fr' ? 'DA' : 'دج'}` : numStr;
 }
 
+/** An area with the decimals it really has (two at most): a fee on 187.35 m² must not read "187 × price". */
+export function formatAreaNumber(area: number | string | undefined | null): string {
+  return formatNumber(area, 2).replace(/\.?0+$/, '') || '0';
+}
+
 /**
  * Formats area in square meters.
- * Example: 320 -> "320 م²" (ar) or "320 m²" (fr)
+ * Example: 320 -> "320 م²" (ar) or "320 m²" (fr), 187.35 -> "187.35 م²"
  */
 export function formatArea(
   area: number | string | undefined | null,
   lang: AppLanguage = 'ar'
 ): string {
-  return `${formatNumber(area)} ${lang === 'fr' ? 'm²' : 'م²'}`;
+  return `${formatAreaNumber(area)} ${lang === 'fr' ? 'm²' : 'م²'}`;
 }
 
 /**

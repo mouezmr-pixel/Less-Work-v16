@@ -54,6 +54,12 @@ test('formatArea formats square meters with Western digits and comma separator',
   assert.equal(formatArea(0), '0 م²');
 });
 
+test('formatArea never hides the decimals the fee was computed on', () => {
+  assert.equal(formatArea(187.35), '187.35 م²');
+  assert.equal(formatArea('1250.5', 'fr'), '1,250.5 m²');
+  assert.equal(formatArea(99.999), '100 م²');
+});
+
 test('formatDate formats strictly as dd/mm/yyyy with Western digits', () => {
   assert.equal(formatDate('2026-04-05'), '05/04/2026');
   assert.equal(formatDate('2026-12-31T23:59:59Z'), '31/12/2026');

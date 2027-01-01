@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   formatNumber,
+  formatAreaNumber,
   formatDate,
   formatDateTime,
   formatPhone,
@@ -97,7 +98,7 @@ export const Area: React.FC<AreaProps> = ({
         dir="ltr"
         className="tabular-nums inline-block [unicode-bidi:isolate]"
       >
-        {formatNumber(value)}
+        {formatAreaNumber(value)}
       </bdi>
       {!hideUnit && <span>{activeLang === 'fr' ? 'm²' : 'م²'}</span>}
     </span>
