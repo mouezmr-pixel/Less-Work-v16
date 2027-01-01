@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { db } from '../db.ts';
 import { buildClientDuesReport, clientDuesCsv, clientDuesHtml } from '../clientRefundsReport.ts';
 import { setupScenarioServer, ok, office, pay, finance, stored, treasury, D } from './harness.ts';
@@ -68,7 +68,7 @@ describe('Z. تقرير المستحقات القديمة للزبائن', () =>
 
   test('Z-02 يفصل ما كان مخفيًا بسبب S-98 عما كان ظاهرًا في صفحة الملف، ويذكر السبب وما يجب التحقق منه', () => {
     assert.deepEqual(['hidden', 'partlyRefunded', 'erased', 'visible', 'cancelled'].map((k) => row(k)!.hiddenBefore), [true, true, true, false, false]);
-    assert.deepEqual([report().totals.hidden, report().totals.hiddenCount], [220_000, 3]);
+    assert.deepEqual(report().totals.hidden, { due: 220_000, count: 3 });
     assert.match(row('hidden')!.cause, /ملحق .*100,000.* إلى .*0/);
     assert.deepEqual(row('hidden')!.checks, []);
     assert.deepEqual([row('partlyRefunded')!.received, row('partlyRefunded')!.refunded], [80_000, 30_000]);
@@ -86,7 +86,7 @@ describe('Z. تقرير المستحقات القديمة للزبائن', () =>
     const bytes = fs.readFileSync(backup);
     const printed = execFileSync(process.execPath, ['--import', 'tsx', 'scripts/client-refunds-report.ts', backup, path.join(dir, 'out')], { encoding: 'utf-8' });
     assert.match(printed, /290,000/);
-    assert.deepEqual(fs.readdirSync(path.join(dir, 'out')).sort(), ['client-dues.csv', 'client-dues.html']);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'out')).sort(), ['client-dues-movements.csv', 'client-dues.csv', 'client-dues.html']);
     assert.ok(fs.readFileSync(backup).equals(bytes));
     assert.equal(JSON.stringify(db.get()), before);
     assert.equal(db.get().transactions.filter((t) => t.type === 'refund').length, 1, 'only the refund recorded by hand above');
@@ -100,5 +100,203 @@ describe('Z. تقرير المستحقات القديمة للزبائن', () =>
     assert.ok(html.includes('لم يُسجَّل أي إرجاع') && html.includes('290,000'));
     r.rows[0].clientName = '=HYPERLINK("x")';
     assert.ok(clientDuesCsv(r).includes(`"'=HYPERLINK(""x"")"`));
+  });
+});
+
+/** The extraction itself, on hand-made records: what is counted, what it is traced to, what a person must check. */
+describe('Z. سلامة استخراج التقرير', () => {
+  type Tx = Record<string, any>;
+  const client = { id: 'c1', name: 'سمير براهيمي', phone: '0661234567' };
+  const pay = (id: string, amountMinor: number, date = '2026-02-01', x: Tx = {}): Tx => ({ id, fileId: 'f1', clientId: 'c1', type: 'payment', amountMinor, date, receiptNo: `REC-${id}`, createdBy: 'م', ...x });
+  const refund = (id: string, amountMinor: number, date = '2026-05-01', x: Tx = {}): Tx => ({ ...pay(id, amountMinor, date), type: 'refund', receiptNo: undefined, ...x });
+  const cancel = (id: string, of: Tx, date = '2026-06-01', x: Tx = {}): Tx => ({ ...of, id, type: 'reversal', receiptNo: undefined, date, accountingDate: date, reversalOfTransactionId: of.id, reversalReason: 'خطأ', ...x });
+  const cut = (from: number, to: number, x: Tx = {}): Tx => ({ id: `a${from}-${to}`, fileId: 'f1', date: '2026-04-01T09:00:00Z', type: 'fee_change', previousFeeTotal: from, newFeeTotal: to, reason: 'تصغير المشروع', status: 'approved', ...x });
+  const book = (fee: number | null, transactions: Tx[], addenda: Tx[] = [], x: Tx = {}): any => ({
+    files: [{ id: 'f1', code: 'ARCH-1', title: 'فيلا', clientId: 'c1', kind: 'office', status: 'in_progress', fee_total: fee, ...x.file }],
+    clients: [client], transactions, addenda, fundEntries: [], officeExpenses: [], auditLogs: [], settings: {}, ...x.data,
+  });
+  const only = (data: any) => buildClientDuesReport(data).rows[0];
+  const total = (lines: { amount: number }[]) => lines.reduce((a, l) => a + l.amount, 0);
+
+  test('Z-05 إرجاع سابق وإلغاء وتصحيح: كل منها يُحسب مرة واحدة', () => {
+    const wrong = pay('p1', 100_000, '2026-02-01', { isVoidedPair: true, correctedToTransactionId: 'p2' });
+    const given = refund('r1', 20_000);
+    const r = only(book(59_500, [
+      wrong, cancel('x1', wrong, '2026-02-03', { isVoidedPair: true }), pay('p2', 119_000, '2026-02-01', { correctedFromTransactionId: 'p1', accountingDate: '2026-02-03' }),
+      given, cancel('x2', given), refund('r2', 10_000, '2026-06-02'),
+    ], [cut(119_000, 59_500)]));
+    assert.deepEqual([r.received, r.refunded, r.due], [119_000, 10_000, 49_500]);
+    assert.deepEqual(r.ledger.map((l) => [l.id, l.amount]), [['p1', 0], ['p2', 119_000], ['x1', 0], ['r1', 0], ['x2', 0], ['r2', -10_000]]);
+
+    // The same against a running count kept by hand, over random histories
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let i = 0; i < 300; i++) {
+      const txs: Tx[] = [];
+      let kept = 0;
+      for (let k = 0; k < 2 + rnd(9); k++) {
+        const live = txs.filter((t) => t.type !== 'reversal' && !txs.some((x) => x.reversalOfTransactionId === t.id));
+        const t = live[rnd(live.length || 1)];
+        const step = rnd(4);
+        if (t && step === 0) {
+          txs.push(cancel(`x${k}`, t, '2026-06-01', rnd(2) ? { accountingDate: undefined } : {}));
+          kept -= t.type === 'refund' ? -t.amountMinor : t.amountMinor;
+        } else if (t?.type === 'payment' && step === 1) {
+          const amount = 1 + rnd(90_000);
+          txs.push(cancel(`x${k}`, t), pay(`p${k}`, amount, t.date, { correctedFromTransactionId: t.id }));
+          kept += amount - t.amountMinor;
+        } else if (step === 2) {
+          txs.push(refund(`r${k}`, 1 + rnd(5_000)));
+          kept -= txs.at(-1)!.amountMinor;
+        } else {
+          txs.push(pay(`p${k}`, 1 + rnd(90_000)));
+          kept += txs.at(-1)!.amountMinor;
+        }
+      }
+      const row = only(book(10_000, txs));
+      assert.equal(row?.due ?? 0, Math.max(0, kept - 10_000), JSON.stringify(txs));
+      if (row) assert.equal(total(row.ledger), kept);
+    }
+  });
+
+  test('Z-06 كل مستحق مربوط بحركاته كلها: تاريخ ووصل وسبب، ومجموعها يعطي المبلغ', () => {
+    for (const r of buildClientDuesReport(db.get()).rows) {
+      const file = db.get().files.find((f) => f.code === r.code)!;
+      const own = db.get().transactions.filter((t) => t.fileId === file.id).map((t) => t.id);
+      assert.deepEqual(r.ledger.map((l) => l.id).sort(), own.sort(), 'every movement, once');
+      assert.equal(total(r.ledger) - r.agreedFee, r.due, r.code);
+    }
+    const first = pay('p1', 100_000);
+    const r = only(book(40_000, [first, cancel('x1', first, '2026-03-05', { reversalReason: 'شيك مرفوض' }), pay('p2', 100_000, '2026-03-10', { notes: 'تحويل' })], [cut(100_000, 70_000), cut(70_000, 40_000, { date: '2026-04-20T09:00:00Z', reason: 'حذف طابق' })]));
+    const line = (id: string) => r.ledger.find((l) => l.id === id)!;
+    assert.match(line('p1').state, /ملغاة في 2026-03-05/);
+    assert.deepEqual([line('x1').linkedTo, line('x1').date, line('x1').reason], ['REC-p1', '2026-03-05', 'شيك مرفوض']);
+    assert.deepEqual([line('p2').receiptNo, line('p2').nominal, line('p2').reason], ['REC-p2', 100_000, 'تحويل']);
+    assert.deepEqual(r.feeChanges.map((c) => c.date), ['2026-04-01', '2026-04-20']);
+    assert.match(r.feeChanges[0].text, /100,000.*70,000.*تصغير المشروع/);
+    assert.match(r.feeChanges[1].text, /70,000.*40,000.*حذف طابق/);
+  });
+
+  test('Z-07 المؤكد هو ما تفسره السجلات وحدها؛ وكل شك يحوّله إلى مراجعة يدوية بسببه', () => {
+    const cuts = [cut(100_000, 40_000)];
+    const paid = pay('p1', 100_000);
+    const sure = only(book(40_000, [paid, refund('r1', 10_000)], cuts));
+    assert.deepEqual([sure.status, sure.checks, sure.due], ['confirmed', [], 50_000], 'a recorded partial refund is not a doubt');
+
+    const given = refund('r1', 10_000);
+    const cases: [string, any, RegExp][] = [
+      ['no addendum', book(40_000, [paid]), /لا يوجد ملحق/],
+      ['only a refused addendum', book(40_000, [paid], [cut(100_000, 40_000, { status: 'rejected' })]), /لا يوجد ملحق/],
+      ['workshop addenda never set the fee', book(0, [paid], [cut(100_000, 0)], { file: { kind: 'workshop' } }), /لا يوجد ملحق/],
+      ['the fee is not the one of the last addendum', book(30_000, [paid], cuts), /لا تطابق آخر ملحق/],
+      ['more money than any fee', book(40_000, [pay('p1', 140_000)], cuts), /أكبر من أي أتعاب/],
+      ['the same payment twice', book(40_000, [pay('p1', 50_000), pay('p2', 50_000)], cuts), /المبلغ نفسه في اليوم نفسه/],
+      ['a cancelled refund', book(40_000, [paid, given, cancel('x1', given)], cuts), /أُلغي قيده/],
+      ['a note about cash', book(40_000, [{ ...paid, notes: 'أُرجع له نقدا' }], cuts), /نقدًا دون تسجيل/],
+      ['dispute', book(40_000, [paid], cuts, { file: { status: 'disputed' } }), /نزاع/],
+      ['no client', book(40_000, [paid], cuts, { data: { clients: [] } }), /الزبون غير موجود/],
+      ['cancelled twice', book(0, [pay('p0', 5_000), cancel('x1', pay('p0', 5_000)), cancel('x2', pay('p0', 5_000)), paid], [cut(100_000, 0)]), /أُلغيت أكثر من مرة/],
+      ['a cancellation of nothing', book(40_000, [paid, cancel('x1', pay('gone', 5_000))], cuts), /حركة غير موجودة/],
+      ['marked as cancelled, with no reversal', book(40_000, [{ ...paid, isVoidedPair: true }], cuts), /موسومة كملغاة/],
+      ['a broken amount', book(40_000, [paid, pay('p2', 0.5)], cuts), /مبلغ أو تاريخ غير صالح/],
+    ];
+    for (const [name, data, why] of cases) {
+      const r = only(data);
+      assert.equal(r.status, 'review', name);
+      assert.ok(r.checks.some((c) => why.test(c)), `${name}: ${r.checks.join(' | ')}`);
+    }
+
+    const t = buildClientDuesReport(db.get());
+    for (const s of ['confirmed', 'review'] as const) {
+      const rows = t.rows.filter((r) => r.status === s);
+      assert.deepEqual(t.totals[s], { count: rows.length, due: rows.reduce((a, r) => a + r.due, 0) });
+    }
+    assert.equal(t.totals.confirmed.due + t.totals.review.due, t.totals.due);
+  });
+
+  test('Z-08 ما لا يدخل في المجموع لا يُخفى: أتعاب مسحها الخادم، وحركات بلا ملف، ومال في صندوق ورشة مغلقة', () => {
+    const erased = buildClientDuesReport(book(null, [pay('p1', 90_000)], [], {
+      file: { kind: 'workshop' },
+      data: { auditLogs: [
+        { id: 'l1', entityType: 'file', entityId: 'migration-step-a', action: 'تصحيح', details: 'تم تفريغ fee_total لملفات الورشة المتأثرة: ARCH-10, ARCH-1', performedBy: 'النظام', timestamp: '2026-07-01T03:00:00Z' },
+        { id: 'l2', entityType: 'file', entityId: 'f1', action: 'تحديد أتعاب حساب المكتب', details: 'الأتعاب: 0 دج → 60,000 دج', performedBy: 'م', timestamp: '2026-01-05T09:00:00Z' },
+      ] },
+    }));
+    assert.equal(erased.rows.length, 0);
+    assert.deepEqual(erased.undefinedFee.map((u) => [u.code, u.received, u.feeChanges.map((c) => c.date)]), [['ARCH-1', 90_000, ['2026-01-05', '2026-07-01']]]);
+    assert.match(erased.undefinedFee[0].feeChanges[0].text, /60,000/);
+    assert.match(erased.undefinedFee[0].feeChanges[1].text, /مسح الخادم/);
+    const other = buildClientDuesReport(book(null, [pay('p1', 90_000)], [], { data: { auditLogs: [{ id: 'l', entityId: 'migration-step-a', details: 'المتأثرة: ARCH-10', timestamp: '2026-07-01T03:00:00Z' }] } }));
+    assert.deepEqual(other.undefinedFee[0].feeChanges, [], 'another file whose code only starts the same');
+
+    const orphan = { ...pay('o1', 30_000), fileId: 'deleted' };
+    const fund = (type: string, amountMinor: number) => ({ id: type, fileId: 'f1', type, amountMinor, date: '2026-02-01', description: '', createdBy: 'م' });
+    const r = buildClientDuesReport(book(5_000, [pay('p1', 5_000), orphan, cancel('ox', { ...orphan, id: 'none' })], [], {
+      file: { status: 'closed', projectFundEnabled: true }, data: { fundEntries: [fund('deposit', 80_000), fund('expense', 30_000)] },
+    }));
+    assert.deepEqual(r.orphans.map((o) => [o.fileId, o.clientName, o.kept, o.movements]), [['deleted', client.name, 30_000, 2]]);
+    assert.deepEqual(r.closedFunds.map((f) => [f.code, f.cash]), [['ARCH-1', 50_000]]);
+    assert.equal(r.totals.due, 0, 'listed apart, never added');
+    const live = book(0, [], [], { file: { projectFundEnabled: true }, data: { fundEntries: [fund('deposit', 80_000)] } });
+    assert.equal(buildClientDuesReport(live).closedFunds.length, 0, 'a running workshop holds money normally');
+  });
+
+  const run = (...args: string[]) => {
+    const r = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/client-refunds-report.ts', ...args], { encoding: 'utf-8' });
+    return { code: r.status, printed: r.stdout + r.stderr };
+  };
+
+  test('Z-09 السكربت: لا أسماء في الطرفية، وملف خاطئ أو تالف يوقفه، ولا يكتب فوق تقرير سابق', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dues-cli-'));
+    const write = (name: string, content: string) => (fs.writeFileSync(path.join(dir, name), content), path.join(dir, name));
+    try {
+      const good = write('good.json', JSON.stringify({ data: book(40_000, [pay('p1', 100_000)], [cut(100_000, 40_000)]) }));
+      const first = run(good);
+      assert.equal(first.code, 0, first.printed);
+      const out = path.join(dir, 'good');
+      assert.deepEqual(fs.readdirSync(out).sort(), ['client-dues-movements.csv', 'client-dues.csv', 'client-dues.html']);
+      assert.ok(!first.printed.includes(client.name) && !first.printed.includes(client.phone), first.printed);
+      assert.match(first.printed, /1 ملف/);
+      const movements = fs.readFileSync(path.join(out, 'client-dues-movements.csv'), 'utf-8');
+      assert.ok(movements.includes('REC-p1') && !movements.includes(client.name) && !movements.includes(client.phone));
+
+      fs.appendFileSync(path.join(out, 'client-dues.csv'), 'قراري');
+      const again = run(good);
+      assert.notEqual(again.code, 0);
+      assert.match(again.printed, /تقرير سابق/);
+      assert.ok(fs.readFileSync(path.join(out, 'client-dues.csv'), 'utf-8').endsWith('قراري'), 'what was written by hand in the first report is kept');
+
+      for (const [name, content] of [
+        ['empty', '{}'], ['other', '{"data":{"Files":[]}}'], ['partial', JSON.stringify({ data: { ...book(0, []), addenda: undefined } })], ['nofiles', JSON.stringify({ data: { ...book(0, []), files: [] } })],
+      ]) {
+        const r = run(write(`${name}.json`, content));
+        assert.notEqual(r.code, 0, `${name} must not read as "nothing is owed": ${r.printed}`);
+        assert.ok(!fs.existsSync(path.join(dir, name)), name);
+      }
+      for (const content of [`{"clients":[{"name":"${client.name}","phone":"${client.phone}"`, `${client.name} ${client.phone}`]) {
+        for (const file of ['cut.json', 'cut.json.gz']) {
+          const r = run(write(file, content));
+          assert.notEqual(r.code, 0);
+          assert.ok(!r.printed.includes(client.name.slice(0, 4)) && !r.printed.includes(client.phone.slice(0, 6)), r.printed);
+        }
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('Z-10 الصفحة: المجموع وعدد الملفات لكل صنف، وتفصيل كل ملف بحركاته', () => {
+    const r = buildClientDuesReport(db.get());
+    const html = clientDuesHtml(r, { source: 'x', dataDate: D, madeOn: D });
+    const n = (v: number) => v.toLocaleString('en-US');
+    for (const s of [r.totals.confirmed, r.totals.review]) assert.ok(html.includes(n(s.due)) && html.includes(`${s.count} ملف`));
+    assert.ok(html.includes('مؤكد في السجلات') && html.includes('يحتاج مراجعة يدوية') && html.includes(`${r.rows.length} ملف`));
+    for (const row of r.rows) {
+      const section = html.split('<article').find((a) => a.includes(`<h3>${row.code}`))!;
+      assert.ok(section, row.code);
+      assert.ok(section.includes(n(row.due)));
+      for (const l of row.ledger) assert.ok(section.includes(l.receiptNo || l.date), `${row.code} ${l.id}`);
+    }
+    assert.ok(html.includes(`${db.get().files.length} ملف`), 'how much was read, to compare with the app');
   });
 });

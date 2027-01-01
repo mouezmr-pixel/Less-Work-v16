@@ -1,9 +1,11 @@
-import '../test_env.ts'; // must stay first: isolates the database
+import { testDbFile } from '../test_env.ts'; // must stay first: isolates the database
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import http from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import express from 'express';
@@ -417,7 +419,7 @@ describe('L. تعذّر الكتابة على القرص (المخزن المح�
     assert.equal(r.status, 503);
     assert.equal((await ok('GET', `/api/files/${f.id}/finance`)).balance.totalPaid, 0);
     assert.equal((await pay(f.id, 9_000)).status, 201);
-    const onDisk = JSON.parse(fs.readFileSync(process.env.DATA_FILE!, 'utf-8'));
+    const onDisk = JSON.parse(fs.readFileSync(testDbFile, 'utf-8'));
     assert.deepEqual(onDisk.transactions.filter((t: any) => t.fileId === f.id).map((t: any) => t.amountMinor), [9_000]);
   });
 });
@@ -501,5 +503,71 @@ describe('P. النسخة الكاملة خارج الخادم: تصدير ثم 
     const dir = tmp('export');
     assert.notEqual(await exported(dir, 'wrong'), 0);
     assert.equal(fs.readdirSync(dir).length, 0);
+  });
+
+  /** Runs the backup script against a server that answers as told. */
+  const against = async (answer: http.RequestListener, args: (url: string) => string[], env: Record<string, string> = {}) => {
+    const server = http.createServer(answer).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const url = `http://127.0.0.1:${(server.address() as any).port}`;
+    const child = spawn('node', ['scripts/backup.mjs', ...args(url)], { env: { ...process.env, ...env } });
+    let printed = '';
+    for (const s of [child.stdout, child.stderr]) s.on('data', (d) => (printed += d));
+    const [code] = await once(child, 'close');
+    server.close();
+    return { code: code as number, printed };
+  };
+
+  test('P-03 النسخ قراءة فقط: طلب GET واحد، ولا كتابة في القاعدة ولا تغيير في البيانات', async () => {
+    await db.flushOrThrow();
+    const onDisk = fs.readFileSync(testDbFile);
+    const inMemory = JSON.stringify(db.get());
+    const generation = db.getGeneration();
+    assert.equal(await exported(tmp('export')), 0);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(fs.readFileSync(testDbFile).equals(onDisk));
+    assert.equal(JSON.stringify(db.get()), inMemory);
+    assert.equal(db.getGeneration(), generation, 'nothing asked for a save');
+
+    const asked: string[] = [];
+    await against((q, r) => (asked.push(`${q.method} ${q.url}`), r.writeHead(500).end()), (url) => [url, TOKEN, tmp('export')]);
+    assert.deepEqual(asked, ['GET /api/backup-export']);
+  });
+
+  test('P-04 الرمز لا يخرج إلى عنوان آخر ولا على اتصال غير مشفر، ولا يُطبع', async () => {
+    const leaked: unknown[] = [];
+    const other = http.createServer((q, r) => (leaked.push(q.headers['x-backup-token']), r.writeHead(404).end())).listen(0, '127.0.0.1');
+    await once(other, 'listening');
+    const dir = tmp('export');
+    const moved = await against((_q, r) => r.writeHead(302, { location: `http://127.0.0.1:${(other.address() as any).port}/x` }).end(), (url) => [url, TOKEN, dir]);
+    other.close();
+    assert.deepEqual([leaked, moved.code], [[], 1]);
+    assert.ok(!moved.printed.includes(TOKEN));
+
+    const pasted = await against((_q, r) => r.end(), (url) => [url, `${TOKEN}\nx`, dir]);
+    assert.equal(pasted.code, 1);
+    assert.ok(!pasted.printed.includes(TOKEN.slice(0, 12)), pasted.printed);
+
+    const plain = await against((_q, r) => r.end(), () => ['http://office.example', TOKEN, dir]);
+    assert.equal(plain.code, 1);
+    assert.match(plain.printed, /https/);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  });
+
+  test('P-05 الرمز من متغير بيئة يكفي، وجواب تالف لا يُحفظ ولا تُطبع محتوياته', async () => {
+    const dir = tmp('export');
+    const snap = { exportedAt: `${D}T10:00:00.000Z`, data: { files: [{ title: 'فيلا سمير' }] }, blobs: {}, missing: [] };
+    let got: unknown;
+    const good = await against((q, r) => ((got = q.headers['x-backup-token']), r.end(zlib.gzipSync(JSON.stringify(snap)))), (url) => [url, dir], { BACKUP_TOKEN: TOKEN });
+    assert.deepEqual([got, good.code, fs.readdirSync(dir).length], [TOKEN, 0, 1], good.printed);
+    assert.ok(!good.printed.includes('سمير') && !good.printed.includes(TOKEN));
+
+    for (const body of [zlib.gzipSync('{"data":{"clients":[{"name":"سمير براهيمي"'), zlib.gzipSync('{"ok":true}'), Buffer.from('سمير براهيمي')]) {
+      const bad = await against((_q, r) => r.end(body), (url) => [url, TOKEN, dir]);
+      assert.equal(bad.code, 1, bad.printed);
+      assert.match(bad.printed, /nothing was saved/);
+      assert.ok(!bad.printed.includes('سمير'), bad.printed);
+    }
+    assert.equal(fs.readdirSync(dir).length, 1);
   });
 });
