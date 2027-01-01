@@ -1672,18 +1672,15 @@ export function registerFilesRoutes(app: Express): void {
       if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
 
       const { progressMode, manualProgressPercent, progressStageLabel } = req.body;
-      if (progressMode !== undefined) {
-        if (progressMode !== 'auto' && progressMode !== 'manual') {
-          return res.status(400).json({ error: 'وضع احتساب التقدم غير صالح (auto أو manual)' });
-        }
-        file.progressMode = progressMode;
+      if (progressMode !== undefined && progressMode !== 'auto' && progressMode !== 'manual') {
+        return res.status(400).json({ error: 'وضع احتساب التقدم غير صالح (auto أو manual)' });
       }
+      if (manualProgressPercent !== undefined && isNaN(Number(manualProgressPercent))) {
+        return res.status(400).json({ error: 'نسبة التقدم اليدوية غير صالحة' });
+      }
+      if (progressMode !== undefined) file.progressMode = progressMode;
       if (manualProgressPercent !== undefined) {
-        const pct = Number(manualProgressPercent);
-        if (isNaN(pct)) {
-          return res.status(400).json({ error: 'نسبة التقدم اليدوية غير صالحة' });
-        }
-        file.manualProgressPercent = Math.max(0, Math.min(100, Math.round(pct)));
+        file.manualProgressPercent = Math.max(0, Math.min(100, Math.round(Number(manualProgressPercent))));
       }
       if (progressStageLabel !== undefined) {
         file.progressStageLabel = String(progressStageLabel ?? '').trim() || undefined;

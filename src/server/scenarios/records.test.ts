@@ -203,4 +203,11 @@ describe('R. الإعدادات والكتالوج والمهام', () => {
     assert.equal(reopened.completedAt, null);
     assert.equal(await percent(), 30);
   });
+
+  test('R-08 تقدم مرفوض لا يترك نصف تعديل', async () => {
+    const f = await office();
+    const before = structuredClone(stored(f.id));
+    assert.equal((await api('PATCH', `/api/files/${f.id}/progress`, { progressMode: 'manual', manualProgressPercent: 'abc' })).status, 400);
+    assert.deepEqual(stored(f.id), before);
+  });
 });
