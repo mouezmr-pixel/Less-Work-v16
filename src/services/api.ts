@@ -773,7 +773,7 @@ export const api = {
 
   // Demo Seed Management
   async resetSeed(): Promise<void> {
-    return apiRequest('/api/admin/reset-seed', { method: 'POST' });
+    return apiRequest('/api/admin/reset-seed', { method: 'POST', body: JSON.stringify({ confirm: 'RESET' }) });
   },
   async clearDemo(): Promise<void> {
     return apiRequest('/api/admin/clear-demo', { method: 'POST', body: JSON.stringify({ confirm: 'CLEAR' }) });

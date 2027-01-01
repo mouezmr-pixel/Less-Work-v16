@@ -128,7 +128,7 @@ export class PostgresStore implements StorageStore {
     return { version: nextVersion };
   }
 
-  public async backup(snapshot: AppDatabase, version: number): Promise<BackupSummary> {
+  public async backup(snapshot: AppDatabase, version: number, keepBackupId?: string | number): Promise<BackupSummary> {
     const createdAt = new Date().toISOString();
 
     const { data, error } = await this.client
@@ -146,7 +146,7 @@ export class PostgresStore implements StorageStore {
     }
 
     // Rotate backups to keep latest 30
-    await this.rotateBackups();
+    await this.rotateBackups(keepBackupId);
 
     return {
       id: data.id,
@@ -155,7 +155,7 @@ export class PostgresStore implements StorageStore {
     };
   }
 
-  private async rotateBackups(): Promise<void> {
+  private async rotateBackups(keepBackupId?: string | number): Promise<void> {
     try {
       const { data: allBackups, error } = await this.client
         .from('app_state_backups')
@@ -166,7 +166,7 @@ export class PostgresStore implements StorageStore {
         return;
       }
 
-      const toDeleteIds = allBackups.slice(30).map((b: any) => b.id);
+      const toDeleteIds = allBackups.slice(30).map((b: any) => b.id).filter((id: any) => String(id) !== String(keepBackupId));
       if (toDeleteIds.length > 0) {
         await this.client
           .from('app_state_backups')

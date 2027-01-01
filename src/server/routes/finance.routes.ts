@@ -144,7 +144,7 @@ async function recordFileTransaction(req: AuthenticatedRequest, res: Response, o
       file.paymentDueDate = incomingDue ? String(incomingDue).trim() : null;
     }
     if (incomingNote !== undefined) {
-      file.paymentDueNote = String(incomingNote).trim() || undefined;
+      file.paymentDueNote = String(incomingNote ?? '').trim() || undefined;
     }
   }
   file.updatedAt = new Date().toISOString();
@@ -240,7 +240,7 @@ export function registerFinanceRoutes(app: Express): void {
           file.paymentDueDate = cleanDate;
         }
         if (paymentDueNote !== undefined) {
-          file.paymentDueNote = String(paymentDueNote).trim().slice(0, 500) || undefined;
+          file.paymentDueNote = String(paymentDueNote ?? '').trim().slice(0, 500) || undefined;
         }
       }
 

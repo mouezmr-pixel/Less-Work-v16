@@ -47,9 +47,9 @@ export interface StorageStore {
   save(snapshot: AppDatabase, expectedVersion: number): Promise<{ version: number }>;
 
   /**
-   * Create a point-in-time backup snapshot and rotate to keep at most 30.
+   * Create a point-in-time backup snapshot and rotate to keep at most 30 (`keepBackupId` is never rotated out).
    */
-  backup(snapshot: AppDatabase, version: number): Promise<BackupSummary>;
+  backup(snapshot: AppDatabase, version: number, keepBackupId?: string | number): Promise<BackupSummary>;
 
   /**
    * List available backups ordered by date descending (maximum 30).

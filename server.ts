@@ -24,6 +24,8 @@ import { registerReportsRoutes } from './src/server/routes/reports.routes.ts';
 import { registerTreasuryRoutes } from './src/server/routes/treasury.routes.ts';
 import { registerPortalRoutes } from './src/server/routes/portal.routes.ts';
 import { registerMeRoutes } from './src/server/routes/me.routes.ts';
+import { purgeDeletedBlobs } from './src/server/blobTrash.ts';
+import { bodyGuard } from './src/server/bodyGuard.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -162,6 +164,9 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+// Malformed values are refused here, before any route can crash on them or store them
+app.use('/api', bodyGuard);
+
 // -------------------------------------------------------------
 // Multi-instance safety
 // -------------------------------------------------------------
@@ -179,12 +184,13 @@ app.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
 //     If it cannot be (storage outage / write conflict) the client gets 503/409 instead of a false success.
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  res.locals.dbGeneration = db.getGeneration();
   const originalSend = res.send.bind(res);
   let settled = false;
   res.send = ((body?: any) => {
     if (settled || res.headersSent || res.statusCode >= 400) return originalSend(body);
     settled = true;
-    db.flushOrThrow()
+    db.flushOrThrow(res.locals.dbGeneration)
       .then(() => originalSend(body))
       .catch((err) => {
         console.error('[Durability] Write could not be confirmed:', err);
@@ -279,6 +285,8 @@ async function startServer() {
       if (m.archivedAuditLogs || m.prunedAccessRequests) {
         console.log(`[Maintenance] archived ${m.archivedAuditLogs} audit entries (${m.archiveKey || '-'}), pruned ${m.prunedAccessRequests} access requests.`);
       }
+      const purged = await purgeDeletedBlobs(db, blobs);
+      if (purged) console.log(`[Maintenance] removed ${purged} files of deleted documents.`);
     } catch (err) {
       console.error('[Maintenance] failed (data untouched):', err);
     }

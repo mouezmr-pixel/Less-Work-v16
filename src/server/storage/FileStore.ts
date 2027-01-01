@@ -120,11 +120,13 @@ export class FileStore implements StorageStore {
     return { version: nextVersion };
   }
 
-  public async backup(snapshot: AppDatabase, version: number): Promise<BackupSummary> {
+  public async backup(snapshot: AppDatabase, version: number, keepBackupId?: string | number): Promise<BackupSummary> {
     this.ensureDirs();
-    const backupId = Date.now();
-    const createdAt = new Date().toISOString();
-    const backupFile = path.join(this.backupsDir, `backup-${backupId}.json`);
+    const fileOf = (id: number) => path.join(this.backupsDir, `backup-${id}.json`);
+    let backupId = Date.now();
+    while (fs.existsSync(fileOf(backupId))) backupId++;
+    const createdAt = new Date(backupId).toISOString();
+    const backupFile = fileOf(backupId);
 
     const payload = {
       data: snapshot,
@@ -133,7 +135,7 @@ export class FileStore implements StorageStore {
     };
 
     fs.writeFileSync(backupFile, JSON.stringify(payload, null, 2), 'utf-8');
-    await this.rotateBackups();
+    await this.rotateBackups(keepBackupId);
 
     return {
       id: backupId,
@@ -142,7 +144,7 @@ export class FileStore implements StorageStore {
     };
   }
 
-  private async rotateBackups(): Promise<void> {
+  private async rotateBackups(keepBackupId?: string | number): Promise<void> {
     try {
       const files = fs.readdirSync(this.backupsDir).filter((f) => f.startsWith('backup-') && f.endsWith('.json'));
       if (files.length <= 30) return;
@@ -154,7 +156,7 @@ export class FileStore implements StorageStore {
         return idA - idB;
       });
 
-      const toRemove = files.slice(0, files.length - 30);
+      const toRemove = files.slice(0, files.length - 30).filter((f) => f !== `backup-${keepBackupId}.json`);
       for (const file of toRemove) {
         fs.unlinkSync(path.join(this.backupsDir, file));
       }

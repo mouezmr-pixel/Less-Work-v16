@@ -140,12 +140,10 @@ export function sanitizeAcquisitionFields(body: any) {
       ? (body.acquisitionChannel as AcquisitionChannel)
       : undefined;
   const platform =
-    body.acquisitionPlatform !== undefined && String(body.acquisitionPlatform).trim()
-      ? String(body.acquisitionPlatform).trim()
-      : undefined;
+    String(body.acquisitionPlatform ?? '').trim() || undefined;
   const referrerTag = normalizeReferrerTag(body.referrerTag);
   const marketingTags = Array.isArray(body.marketingTags)
-    ? body.marketingTags.map((t: unknown) => String(t).trim()).filter(Boolean)
+    ? body.marketingTags.filter((t: unknown) => typeof t === 'string').map((t: string) => t.trim()).filter(Boolean)
     : undefined;
   return { channel, platform, referrerTag, marketingTags };
 }
@@ -285,7 +283,7 @@ export function readIdempotencyKey(req: Request): { key?: string; invalid?: bool
  */
 export async function confirmDurable(res: Response): Promise<boolean> {
   try {
-    await db.flushOrThrow();
+    await db.flushOrThrow(res.locals.dbGeneration);
     return true;
   } catch (err) {
     console.error('[Durability] Write could not be confirmed:', err);

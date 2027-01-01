@@ -7,7 +7,7 @@ import type { Express } from 'express';
 import { Response } from 'express';
 import crypto from 'node:crypto';
 import { db, hashToken } from '../db.ts';
-import { computeFileBalance, calculateFeeTotal, calculateTaxBreakdown, calculateDiscountedFee, getAlgeriaCurrentYear, getAlgeriaTodayIso, roundHalfUp } from '../../utils/money.ts';
+import { computeFileBalance, calculateFeeTotal, calculateTaxBreakdown, calculateDiscountedFee, getAlgeriaCurrentYear, getAlgeriaTodayIso, isValidIsoDate, roundHalfUp } from '../../utils/money.ts';
 import {
   validateFileCanClose,
   isOfficeAccountEnabled,
@@ -18,7 +18,7 @@ import {
   applyCancelledFileBalance,
 } from '../../utils/rules.ts';
 import { computeProjectProgress } from '../../utils/progress.ts';
-import { getBlobStore } from '../blobstore/index.ts';
+import { discardBlobs } from '../blobTrash.ts';
 import { buildFollowUpInfo, buildSituationSnapshot } from '../situations.ts';
 import {
   Client,
@@ -91,6 +91,8 @@ function redactAddendum(addendum: Addendum) {
 }
 
 /** Applies an approved addendum: used both when the manager creates it and when a pending one is approved. */
+const STUDY_SOURCES: FileItem['study_source'][] = ['our_office', 'external'];
+
 function applyAddendum(file: FileItem, addendum: Addendum): void {
   if (addendum.type === 'budget_change') {
     const budget = addendum.newEstimatedBudget?.result ?? addendum.newContractValue;
@@ -247,6 +249,9 @@ export function registerFilesRoutes(app: Express): void {
     // Validate references up front; new client/property records are only saved once the file is accepted
     if (kind !== 'office' && kind !== 'workshop') {
       return res.status(400).json({ error: 'نوع الملف غير صالح' });
+    }
+    if (!STUDY_SOURCES.includes(study_source)) {
+      return res.status(400).json({ error: 'مصدر الدراسة غير صالح' });
     }
     if (clientId && !data.clients.some((c) => c.id === clientId)) {
       return res.status(400).json({ error: 'الزبون المحدد غير موجود' });
@@ -833,6 +838,9 @@ export function registerFilesRoutes(app: Express): void {
     }
     if (title !== undefined && !title?.trim()) {
       return res.status(400).json({ error: 'عنوان الملف مطلوب' });
+    }
+    if (study_source !== undefined && !STUDY_SOURCES.includes(study_source)) {
+      return res.status(400).json({ error: 'مصدر الدراسة غير صالح' });
     }
     if (ownerId && ownerId !== file.ownerId && !data.users.some((u) => u.id === ownerId && u.role !== 'client')) {
       return res.status(400).json({ error: 'المسؤول المحدد غير موجود ضمن موظفي المكتب' });
@@ -1633,7 +1641,7 @@ export function registerFilesRoutes(app: Express): void {
         }
       }
       if (progressStageLabel !== undefined) {
-        file.progressStageLabel = String(progressStageLabel).trim() || undefined;
+        file.progressStageLabel = String(progressStageLabel ?? '').trim() || undefined;
       }
     }
 
@@ -1678,7 +1686,7 @@ export function registerFilesRoutes(app: Express): void {
         file.manualProgressPercent = Math.max(0, Math.min(100, Math.round(pct)));
       }
       if (progressStageLabel !== undefined) {
-        file.progressStageLabel = String(progressStageLabel).trim() || undefined;
+        file.progressStageLabel = String(progressStageLabel ?? '').trim() || undefined;
       }
 
       file.updatedAt = new Date().toISOString();
@@ -1709,7 +1717,7 @@ export function registerFilesRoutes(app: Express): void {
       const prevPct = file.fieldProgressPercent ?? 0;
       file.fieldProgressPercent = Math.round(pct);
       if (fieldProgressNote !== undefined) {
-        file.fieldProgressNote = String(fieldProgressNote).trim() || undefined;
+        file.fieldProgressNote = String(fieldProgressNote ?? '').trim() || undefined;
       }
       file.updatedAt = new Date().toISOString();
       db.save();
@@ -1862,7 +1870,7 @@ export function registerFilesRoutes(app: Express): void {
     '/api/files/:id',
     authMiddleware,
     requireRoles(['manager']),
-    async (req: AuthenticatedRequest, res: Response) => {
+    (req: AuthenticatedRequest, res: Response) => {
       const data = db.get();
       const fileIdx = data.files.findIndex((f) => f.id === req.params.id);
       if (fileIdx === -1) return res.status(404).json({ error: 'الملف غير موجود' });
@@ -1881,7 +1889,7 @@ export function registerFilesRoutes(app: Express): void {
         });
       }
 
-      const blobKeys = data.documents.filter((d) => d.fileId === file.id && d.storageKey).map((d) => d.storageKey!);
+      discardBlobs(data, data.documents.filter((d) => d.fileId === file.id).map((d) => d.storageKey));
       data.files.splice(fileIdx, 1);
       data.tasks = data.tasks.filter((t) => t.fileId !== file.id);
       data.documents = data.documents.filter((d) => d.fileId !== file.id);
@@ -1897,7 +1905,6 @@ export function registerFilesRoutes(app: Express): void {
         `حذف نهائي للملف الخاطئ/التجريبي ${file.code} (${file.title})`
       );
       db.save();
-      await Promise.all(blobKeys.map((key) => getBlobStore().delete(key).catch(() => undefined)));
 
       res.json({ success: true, deletedFileId: file.id });
     }
@@ -2098,6 +2105,18 @@ export function registerFilesRoutes(app: Express): void {
       (!['percentage', 'monthly'].includes(newServiceSnapshot.pricingMethod) || !(Number(newServiceSnapshot.value) >= 0))
     ) {
       return res.status(400).json({ error: 'طريقة متابعة الورشة في الملحق غير صالحة' });
+    }
+    for (const value of [newContractValue, newEstimatedBudget?.result]) {
+      if (value !== undefined && value !== null && !(Number(value) >= 0)) {
+        return res.status(400).json({ error: 'الميزانية الجديدة في الملحق يجب أن تكون رقماً غير سالب' });
+      }
+    }
+    for (const date of [newStartDate, newEndDate]) {
+      if (date && !isValidIsoDate(date)) return res.status(400).json({ error: 'تاريخ الملحق غير صالح (YYYY-MM-DD)' });
+    }
+    const resultingStart = newStartDate || file.startDate;
+    if (newEndDate && resultingStart && newEndDate < resultingStart) {
+      return res.status(400).json({ error: 'تاريخ نهاية الأشغال لا يمكن أن يسبق تاريخ بدايتها' });
     }
     const newFee =
       file.kind === 'workshop'

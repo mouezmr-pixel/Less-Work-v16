@@ -1,0 +1,391 @@
+import '../test_env.ts'; // must stay first: isolates the database
+import { test, describe, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { db, DatabaseStore, hashToken } from '../db.ts';
+import { PostgresStore } from '../storage/PostgresStore.ts';
+import { FileStore } from '../storage/FileStore.ts';
+import { FakeSupabaseClient } from '../storage/fakePostgresClient.ts';
+import { getBlobStore, setBlobStore, MemoryBlobStore } from '../blobstore/index.ts';
+import { purgeDeletedBlobs } from '../blobTrash.ts';
+import type { StorageStore } from '../storage/types.ts';
+import { setupScenarioServer, api, ok, office, pay, deposit, expense, addSession, userId, D } from './harness.ts';
+
+const PDF = (text = 's') => ({ fileName: 's.pdf', mimeType: 'application/pdf', contentBase64: Buffer.from(`%PDF-1.4\n${text}\n%%EOF\n`).toString('base64') });
+const PHOTO = `data:image/png;base64,${Buffer.from('fake-image').toString('base64')}`;
+const tmp = (label: string) => fs.mkdtempSync(path.join(os.tmpdir(), `lw-${label}-`));
+
+process.env.DB_SAVE_RETRY_MS = '5';
+
+/** A real PostgresStore over the in-memory client, able to fail or to be slow on demand. */
+class FlakyStore extends PostgresStore {
+  failNext = 0;
+  delayMs = 0;
+  /** The write is stored but the connection drops before the answer arrives. */
+  loseAnswer = false;
+  constructor(public fake: FakeSupabaseClient) {
+    super({ client: fake });
+  }
+  async save(...args: Parameters<PostgresStore['save']>) {
+    if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
+    if (this.failNext > 0) {
+      this.failNext--;
+      throw new Error('network down');
+    }
+    const saved = await super.save(...args);
+    if (!this.loseAnswer) return saved;
+    this.loseAnswer = false;
+    throw new Error('socket hang up');
+  }
+}
+
+setupScenarioServer();
+
+describe('I. الحفظ على قاعدة Postgres مشتركة', () => {
+  let fake: FakeSupabaseClient;
+  let store: FlakyStore;
+  let fileStore: StorageStore;
+  const storedNow = () => fake.appStateTable.get('main')!.data;
+
+  before(async () => {
+    fileStore = (db as any).store;
+    const users = structuredClone(db.get().users);
+    const sessions = structuredClone(db.get().sessions);
+    fake = new FakeSupabaseClient();
+    store = new FlakyStore(fake);
+    db.setStore(store);
+    await db.ready();
+    Object.assign(db.get(), { users, sessions });
+    db.save();
+    await db.flushOrThrow();
+  });
+  after(() => db.setStore(fileStore));
+  beforeEach(() => {
+    store.failNext = 0;
+    store.delayMs = 0;
+  });
+
+  test('I-01 كل رد بالنجاح يعني أن البيانات في القاعدة فعلًا', async () => {
+    const f = await office();
+    assert.ok(storedNow().files.some((x: any) => x.id === f.id));
+    await pay(f.id, 12_345);
+    assert.equal(storedNow().transactions.at(-1).amountMinor, 12_345);
+  });
+
+  test('I-02 عند فشل الحفظ: رد 503، ثم إعادة المحاولة لا تضاعف السجل', async () => {
+    const before = db.get().clients.length;
+    store.failNext = 2; // the first attempt and its automatic retry
+    const body = { name: 'زبون الانقطاع', phone: '0777000111' };
+    assert.equal((await api('POST', '/api/clients', body)).status, 503);
+    await ok('POST', '/api/clients', body); // the user presses "save" again
+    assert.equal(storedNow().clients.filter((c: any) => c.name === 'زبون الانقطاع').length, 1);
+    assert.equal(db.get().clients.length, before + 1);
+  });
+
+  test('I-03 دفعة فشل حفظها لا تظهر لأحد حتى تُعاد', async () => {
+    const f = await office();
+    store.failNext = 2;
+    const r = await api('POST', `/api/files/${f.id}/payments`, { amount: 5_000, date: D });
+    assert.equal(r.status, 503);
+    const seen = (await ok('GET', `/api/files/${f.id}/finance`)).balance.totalPaid;
+    assert.equal(seen, 0, 'the screen shows a payment the server said was not saved');
+  });
+
+  test('I-04 طلبان متزامنان يشملهما حفظ فاشل واحد: لا يُقال لأي منهما نجح', async () => {
+    store.delayMs = 30;
+    store.failNext = 2;
+    const [a, b] = await Promise.all([
+      api('POST', '/api/clients', { name: 'متزامن أ', phone: '0777000201' }),
+      api('POST', '/api/clients', { name: 'متزامن ب', phone: '0777000202' }),
+    ]);
+    for (const [r, name] of [[a, 'متزامن أ'], [b, 'متزامن ب']] as const) {
+      const inStore = storedNow().clients.some((c: any) => c.name === name);
+      assert.equal(r.status < 300, inStore, `${name}: status ${r.status}, stored ${inStore}`);
+    }
+  });
+
+  test('I-05 تعديل من خادم آخر أثناء العمل: رد 409 ولا يضيع أي من التعديلين', async () => {
+    const other = new DatabaseStore(new PostgresStore({ client: fake }));
+    await other.ready();
+    other.get().clients.push({ id: 'cli-other', name: 'من خادم آخر', phone: '0', createdAt: D, updatedAt: D } as any);
+    other.save();
+    await other.flushOrThrow();
+
+    const first = await api('POST', '/api/clients', { name: 'محلي', phone: '0777000300' });
+    assert.equal(first.status, 409);
+    await ok('POST', '/api/clients', { name: 'محلي', phone: '0777000300' });
+    const names = storedNow().clients.map((c: any) => c.name);
+    assert.equal(names.filter((n: string) => n === 'محلي').length, 1);
+    assert.ok(names.includes('من خادم آخر'));
+  });
+
+  test('I-06 رفع وثيقة بينما تتجدد البيانات من خادم آخر: الرد بالنجاح يعني أنها محفوظة', async () => {
+    const f = await office();
+    const blobs = new MemoryBlobStore();
+    const original = getBlobStore();
+    // While the file is being uploaded, another server saves and this one reloads
+    const slow = Object.assign(Object.create(blobs), {
+      put: async (...args: Parameters<MemoryBlobStore['put']>) => {
+        await blobs.put(...args);
+        const other = new DatabaseStore(new PostgresStore({ client: fake }));
+        await other.ready();
+        other.get().clients.push({ id: `cli-${crypto.randomUUID()}`, name: 'أثناء الرفع', phone: '1', createdAt: D, updatedAt: D } as any);
+        other.save();
+        await other.flushOrThrow();
+        await db.refreshIfStale(0);
+      },
+    });
+    setBlobStore(slow);
+    try {
+      const doc = await api('POST', `/api/files/${f.id}/documents`, { title: 'مخطط', docType: 'plans', ...PDF() });
+      const saved = storedNow().documents.some((d: any) => d.id === doc.body.id);
+      assert.equal(doc.status < 300, saved, `document: status ${doc.status}, stored ${saved}`);
+      assert.equal(doc.status, 409, 'the user is asked to send it again');
+      await ok('PATCH', `/api/files/${f.id}`, { projectFundEnabled: true });
+      const dep = await api('POST', `/api/files/${f.id}/fund/deposits`, { amount: 70_000, date: D, receiptPhotoUrl: PHOTO });
+      const inFund = storedNow().fundEntries.some((e: any) => e.fileId === f.id && e.amountMinor === 70_000);
+      assert.equal(dep.status < 300, inFund, `deposit: status ${dep.status} ${JSON.stringify(dep.body)}, stored ${inFund}`);
+    } finally {
+      setBlobStore(original);
+    }
+  });
+
+  test('I-08 انقطاع لحظي: يُعاد الحفظ تلقائيًا، وحفظٌ ضاع جوابه لا يُعد فشلًا', async () => {
+    store.failNext = 1;
+    await ok('POST', '/api/clients', { name: 'انقطاع لحظي', phone: '0777000401' });
+    assert.ok(storedNow().clients.some((c: any) => c.name === 'انقطاع لحظي'));
+
+    store.loseAnswer = true;
+    await ok('POST', '/api/clients', { name: 'جواب ضائع', phone: '0777000402' });
+    assert.equal(storedNow().clients.filter((c: any) => c.name === 'جواب ضائع').length, 1);
+    await ok('POST', '/api/clients', { name: 'بعده', phone: '0777000403' }); // versions are still in step
+  });
+
+  test('I-09 القاعدة غير متاحة للقراءة ولا للكتابة: تبقى البيانات المحفوظة سابقًا معروضة ولا يبقى أثر للمرفوض', async () => {
+    const f = await office();
+    const load = store.load;
+    store.failNext = 2;
+    store.load = async () => { throw new Error('network down'); };
+    try {
+      assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 1_000, date: D })).status, 503);
+      assert.equal((await ok('GET', `/api/files/${f.id}/finance`)).balance.totalPaid, 0);
+    } finally {
+      store.load = load;
+    }
+    assert.equal((await pay(f.id, 1_000)).status, 201);
+    assert.equal(storedNow().transactions.filter((t: any) => t.fileId === f.id).length, 1);
+  });
+
+  test('I-07 إعادة التشغيل تعيد كل شيء كما كان', async () => {
+    const f = await office({ projectFundEnabled: true });
+    await deposit(f.id, 90_000);
+    await expense(f.id, 40_000);
+    const restarted = new DatabaseStore(new PostgresStore({ client: fake }));
+    await restarted.ready();
+    assert.deepEqual(JSON.parse(JSON.stringify(restarted.get())), JSON.parse(JSON.stringify(db.get())));
+  });
+});
+
+for (const kind of ['file', 'postgres'] as const) {
+  describe(`J. النسخ الاحتياطي والاستعادة (${kind})`, () => {
+    let store: DatabaseStore;
+    before(async () => {
+      store = new DatabaseStore(kind === 'file' ? new FileStore(tmp('backup')) : new PostgresStore({ client: new FakeSupabaseClient() }));
+      await store.ready();
+    });
+    const setClients = async (...names: string[]) => {
+      store.get().clients = names.map((name, i) => ({ id: `c${i}`, name, phone: '0', createdAt: D, updatedAt: D }) as any);
+      store.save();
+      await store.flushOrThrow();
+    };
+    const names = () => store.get().clients.map((c) => c.name);
+
+    test('J-01 نسختان في اللحظة نفسها نسختان منفصلتان', async () => {
+      await setClients('أول');
+      const realNow = Date.now;
+      const frozen = realNow();
+      Date.now = () => frozen;
+      try {
+        const a = await store.createBackup();
+        await setClients('ثان');
+        const b = await store.createBackup();
+        const ids = (await store.listBackups()).map((x) => String(x.id));
+        assert.ok(ids.includes(String(a.id)) && ids.includes(String(b.id)) && a.id !== b.id);
+        await store.restoreBackup(a.id, 'المسير');
+      } finally {
+        Date.now = realNow;
+      }
+      assert.deepEqual(names(), ['أول']);
+    });
+
+    test('J-02 استعادة أقدم نسخة من 30 ممكنة ولا تحذفها', async () => {
+      await setClients('قديم');
+      const oldest = await store.createBackup();
+      await setClients('جديد');
+      for (let i = 0; i < 29; i++) {
+        await new Promise((r) => setTimeout(r, 2));
+        await store.createBackup();
+      }
+      assert.ok((await store.listBackups()).some((b) => String(b.id) === String(oldest.id)), 'the list offers it');
+      await store.restoreBackup(oldest.id, 'المسير');
+      assert.deepEqual(names(), ['قديم']);
+    });
+
+    test('J-03 الاستعادة تأخذ نسخة من الحالة الحالية أولًا، فيمكن التراجع عنها', async () => {
+      await setClients('قبل الخطأ');
+      const wrong = await store.createBackup();
+      await new Promise((r) => setTimeout(r, 2));
+      await setClients('عمل اليوم');
+      await store.restoreBackup(wrong.id, 'المسير');
+      assert.deepEqual(names(), ['قبل الخطأ']);
+      const undo = (await store.listBackups())[0];
+      await store.restoreBackup(undo.id, 'المسير');
+      assert.deepEqual(names(), ['عمل اليوم']);
+    });
+
+    test('J-04 رقم الإصدار لا يرجع إلى الوراء بعد الاستعادة', async () => {
+      const b = await store.createBackup();
+      for (let i = 0; i < 5; i++) await setClients(`n${i}`);
+      const before = store.getVersion();
+      await store.restoreBackup(b.id, 'المسير');
+      await store.flushOrThrow();
+      assert.ok(store.getVersion() > before, `${before} -> ${store.getVersion()}`);
+    });
+
+    test('J-05 الاستعادة لا تحيي صلاحيات أُلغيت بعد النسخة', async () => {
+      const data = store.get();
+      const user = (id: string, extra = {}) => ({ id, username: id, displayName: id, role: 'viewer', passwordHash: `h-${id}`, createdAt: D, ...extra }) as any;
+      data.users = [user('kept'), user('fired'), user('resetting', { resetTokenHash: 'old-reset', resetTokenExpiresAt: '2099-01-01T00:00:00Z' })];
+      data.clients = [{ id: 'c1', name: 'ز', phone: '0', tokenHash: hashToken('old-link'), tokenRevoked: false, createdAt: D, updatedAt: D } as any];
+      data.invitations = [{ id: 'inv', tokenHash: 'x', role: 'manager', expiresAt: '2099-01-01T00:00:00Z', createdBy: 'م', createdAt: D, isUsed: false, isRevoked: false } as any];
+      store.save();
+      const b = await store.createBackup();
+      // Afterwards: the employee is dismissed, the portal link and the invitation are revoked
+      data.users[1].isDisabled = true;
+      data.clients[0].tokenRevoked = true;
+      data.invitations[0].isRevoked = true;
+      delete data.users[2].resetTokenHash;
+      store.save();
+      await store.restoreBackup(b.id, 'المسير');
+      const after = store.get();
+      assert.deepEqual(
+        {
+          fired: Boolean(after.users.find((u) => u.id === 'fired')!.isDisabled),
+          portalRevoked: after.clients[0].tokenRevoked,
+          invitationRevoked: after.invitations[0].isRevoked,
+          resetToken: after.users.find((u) => u.id === 'resetting')!.resetTokenHash,
+        },
+        { fired: true, portalRevoked: true, invitationRevoked: true, resetToken: undefined }
+      );
+    });
+  });
+}
+
+describe('K. دورة استعادة كاملة عبر الخادم', () => {
+  test('K-01 نسخة ثم عمل ثم استعادة: تعود البيانات وتبقى ملفات الوثائق المحذوفة قابلة للفتح', async () => {
+    const f = await office({ projectFundEnabled: true });
+    await deposit(f.id, 100_000);
+    const doc = await ok('POST', `/api/files/${f.id}/documents`, { title: 'مخطط', docType: 'plans', ...PDF() });
+    const { backup } = await ok('POST', '/api/storage/backup', {});
+    await expense(f.id, 30_000);
+    await ok('DELETE', `/api/documents/${doc.id}`);
+    const r = await ok('POST', '/api/storage/restore', { backupId: backup.id, confirm: true });
+    assert.ok(r.token, 'the manager keeps working');
+    assert.equal((await api('GET', '/api/files', undefined, 'finance')).status, 401, 'other sessions ended');
+    const { summary } = await ok('GET', `/api/files/${f.id}/fund`, undefined, r.token);
+    assert.equal(summary.totalDeposits, 100_000);
+    assert.equal(summary.totalSpent, 0);
+    const content = await api('GET', `/api/documents/${doc.id}/content`, undefined, r.token);
+    assert.equal(content.status, 200, 'a restored document must open');
+    for (const role of ['manager', 'finance', 'architect', 'workshop_lead', 'viewer']) addSession(userId(role), role);
+  });
+
+  test('K-02 استعادة نسخة غير موجودة أو بلا تأكيد تُرفض ولا تغيّر شيئًا', async () => {
+    const f = await office();
+    assert.equal((await api('POST', '/api/storage/restore', { backupId: 1, confirm: true })).status, 404);
+    assert.equal((await api('POST', '/api/storage/restore', { backupId: 1 })).status, 400);
+    assert.equal((await api('POST', '/api/storage/restore', { backupId: '../../x', confirm: true })).status, 400);
+    assert.ok(db.get().files.some((x) => x.id === f.id));
+    await ok('GET', '/api/files'); // the session survives a failed restore
+  });
+
+  test('K-03 مسح الكل يتطلب تأكيدًا ويأخذ نسخة يمكن الرجوع إليها', async () => {
+    const f = await office();
+    assert.equal((await api('POST', '/api/admin/clear-demo', {})).status, 400);
+    assert.equal((await api('POST', '/api/admin/clear-demo', { confirm: 'CLEAR' }, 'finance')).status, 403);
+    await ok('POST', '/api/admin/clear-demo', { confirm: 'CLEAR' });
+    assert.equal(db.get().files.length + db.get().users.length, 0);
+    const [backup] = await db.listBackups();
+    await db.restoreBackup(backup.id, 'المسير');
+    assert.ok(db.get().files.some((x) => x.id === f.id));
+    addSession(userId('manager'), 'manager');
+  });
+
+  test('K-04 استرجاع البيانات النموذجية: في البيئة التجريبية فقط، بتأكيد، بعد نسخة، ويبقى المسير داخلًا', async () => {
+    const f = await office();
+    assert.equal((await api('POST', '/api/admin/reset-seed', { confirm: 'RESET' })).status, 400, 'off by default');
+    process.env.ALLOW_DEMO_SEED = 'true';
+    try {
+      assert.equal((await api('POST', '/api/admin/reset-seed', {})).status, 400, 'needs a confirmation');
+      assert.ok(db.get().files.some((x) => x.id === f.id));
+      await ok('POST', '/api/admin/reset-seed', { confirm: 'RESET' });
+    } finally {
+      delete process.env.ALLOW_DEMO_SEED;
+    }
+    assert.ok(!db.get().files.some((x) => x.id === f.id));
+    assert.ok((await ok('GET', '/api/files')).length > 0, 'same session, sample files');
+    await db.restoreBackup((await db.listBackups())[0].id, 'المسير');
+    assert.ok(db.get().files.some((x) => x.id === f.id));
+    for (const role of ['manager', 'finance', 'architect']) addSession(userId(role), role);
+  });
+
+  test('K-05 ملف الوثيقة المحذوفة يُمحى فعلًا حين لا تبقى نسخة احتياطية تحتاجه', async () => {
+    const blobs = new MemoryBlobStore();
+    const original = getBlobStore();
+    setBlobStore(blobs);
+    try {
+      const store = new DatabaseStore(new FileStore(tmp('trash')));
+      store.get().deletedBlobs = [{ key: 'documents/a', deletedAt: new Date().toISOString() }];
+      await blobs.put('documents/a', Buffer.from('x'), 'text/plain');
+      await new Promise((r) => setTimeout(r, 5));
+      await store.createBackup(); // taken after the deletion: it does not need the file
+      assert.equal(await purgeDeletedBlobs(store, blobs), 1);
+      assert.equal(blobs.objects.size, 0);
+
+      store.get().deletedBlobs = [{ key: 'documents/b', deletedAt: new Date(Date.now() + 5).toISOString() }];
+      await blobs.put('documents/b', Buffer.from('x'), 'text/plain');
+      assert.equal(await purgeDeletedBlobs(store, blobs), 0, 'the backup above is older than this deletion');
+      assert.equal(blobs.objects.size, 1);
+
+      const f = await office();
+      const doc = await ok('POST', `/api/files/${f.id}/documents`, { title: 'مخطط', docType: 'plans', ...PDF('v1') });
+      await ok('PUT', `/api/documents/${doc.id}/file`, PDF('v2'));
+      await ok('DELETE', `/api/files/${f.id}`);
+      assert.equal(db.get().deletedBlobs!.length >= 2, true, 'the replaced version and the deleted one both wait');
+    } finally {
+      setBlobStore(original);
+    }
+  });
+});
+
+describe('L. تعذّر الكتابة على القرص (المخزن المحلي)', () => {
+  test('L-01 القرص ممتلئ: رد 503، ولا أثر للعملية، وتنجح الإعادة مرة واحدة', async () => {
+    const f = await office();
+    const rename = fs.renameSync;
+    fs.renameSync = () => { throw new Error('ENOSPC: no space left on device'); };
+    let r;
+    try {
+      r = await api('POST', `/api/files/${f.id}/payments`, { amount: 9_000, date: D });
+    } finally {
+      fs.renameSync = rename;
+    }
+    assert.equal(r.status, 503);
+    assert.equal((await ok('GET', `/api/files/${f.id}/finance`)).balance.totalPaid, 0);
+    assert.equal((await pay(f.id, 9_000)).status, 201);
+    const onDisk = JSON.parse(fs.readFileSync(process.env.DATA_FILE!, 'utf-8'));
+    assert.deepEqual(onDisk.transactions.filter((t: any) => t.fileId === f.id).map((t: any) => t.amountMinor), [9_000]);
+  });
+});

@@ -10,6 +10,7 @@ import {
   parseAndValidateUploadedDocument,
   sanitizeDocumentForApi,
 } from '../documents.ts';
+import { discardBlobs } from '../blobTrash.ts';
 import { AuthenticatedRequest, authMiddleware, requireStaff, requireStaffWrite, sendDocumentBinary } from './shared.ts';
 
 import { documentScopeGuard } from '../access.ts';
@@ -179,11 +180,8 @@ export function registerDocumentsRoutes(app: Express): void {
       doc.mimeType = parsed.value.mimeType;
       doc.storageKey = newStorageKey;
       doc.fileDataUrl = undefined;
+      discardBlobs(data, [oldStorageKey]);
       db.save();
-
-      if (oldStorageKey && oldStorageKey !== newStorageKey) {
-        await store.delete(oldStorageKey).catch(() => undefined);
-      }
 
       db.logAudit(
         'file',
@@ -201,7 +199,7 @@ export function registerDocumentsRoutes(app: Express): void {
     '/api/documents/:id',
     authMiddleware,
     requireStaffWrite,
-    async (req: AuthenticatedRequest, res: Response) => {
+    (req: AuthenticatedRequest, res: Response) => {
       const data = db.get();
       const idx = data.documents.findIndex((d) => d.id === req.params.id);
       if (idx === -1) return res.status(404).json({ error: 'الوثيقة غير موجودة' });
@@ -217,11 +215,8 @@ export function registerDocumentsRoutes(app: Express): void {
       }
 
       data.documents.splice(idx, 1);
+      discardBlobs(data, [doc.storageKey]);
       db.save();
-
-      if (doc.storageKey) {
-        await getBlobStore().delete(doc.storageKey).catch(() => undefined);
-      }
 
       db.logAudit(
         'file',

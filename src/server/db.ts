@@ -30,6 +30,8 @@ import { PostgresStore } from './storage/PostgresStore.ts';
 export interface AppDatabase {
   /** Fingerprint (SHA-256) of the last env-based manager recovery that was applied: makes it one-shot. */
   recoveryFingerprint?: string;
+  /** Identifies the last write, to recognise it when its answer was lost on the network. */
+  lastWriteId?: string;
   /** MCP office policy and per-account access (see mcpAccess.ts). */
   mcp?: import('./mcpAccess.ts').McpConfig;
   settings: Settings;
@@ -49,6 +51,8 @@ export interface AppDatabase {
   fundEntries: FundEntry[];
   services: Service[];
   officeExpenses?: OfficeOperatingExpense[];
+  /** Files of deleted documents, kept while a backup may still bring the record back (see blobTrash.ts). */
+  deletedBlobs?: { key: string; deletedAt: string }[];
 }
 
 /**
@@ -70,9 +74,15 @@ export class DatabaseStore {
   private initPromise: Promise<void> | null = null;
   private writeQueue: Promise<void> = Promise.resolve();
   private debounceTimer: NodeJS.Timeout | null = null;
-  private pendingSave = false;
   private lastAutoBackupTime = 0;
+  /** File store only: the last synchronous write failed. */
   private lastSaveError: unknown = null;
+  private generation = 1;
+  private changeSeq = 0;
+  private persistedSeq = 0;
+  /** The last document known to be stored: what a failed write goes back to when the store is unreachable. */
+  private persistedJson: string | null = null;
+  private waiters: { seq: number; resolve: () => void; reject: (err: Error) => void }[] = [];
   private lastSyncAt = 0;
 
   constructor(customStore?: StorageStore) {
@@ -155,6 +165,11 @@ export class DatabaseStore {
     };
   }
 
+  private readDbFile(): { data: AppDatabase; version: number } {
+    const { _version, _updatedAt, ...data } = JSON.parse(fs.readFileSync((this.store as FileStore).getDbFile(), 'utf-8'));
+    return { data, version: typeof _version === 'number' ? _version : 1 };
+  }
+
   private loadSyncFileStore() {
     if (this.store.type !== 'file') return;
     const fileStore = this.store as FileStore;
@@ -167,12 +182,9 @@ export class DatabaseStore {
 
     if (fs.existsSync(dbFile)) {
       try {
-        const raw = fs.readFileSync(dbFile, 'utf-8');
-        const parsed = JSON.parse(raw);
-        this.version = typeof parsed._version === 'number' ? parsed._version : 1;
-        delete parsed._version;
-        delete parsed._updatedAt;
-        this.data = parsed;
+        const { data, version } = this.readDbFile();
+        this.data = data;
+        this.version = version;
       } catch (err) {
         // Never replace a damaged file with an empty database: keep a copy and stop loudly.
         const aside = `${dbFile}.corrupt-${Date.now()}`;
@@ -262,10 +274,8 @@ export class DatabaseStore {
     }
 
     if (record && record.data) {
-      this.data = record.data;
-      this.version = record.version || 1;
-      this.lastSyncAt = Date.now();
-      this.runIntegrityChecks();
+      this.persistedJson = JSON.stringify(record.data);
+      this.replaceData(record.data, record.version || 1);
     } else {
       if (!this.data || !this.isNonEmpty(this.data)) {
         const isProduction = process.env.NODE_ENV === 'production';
@@ -278,6 +288,7 @@ export class DatabaseStore {
       }
       const res = await this.store.save(this.data!, 0);
       this.version = res.version;
+      this.persistedJson = JSON.stringify(this.data);
     }
   }
 
@@ -467,30 +478,24 @@ export class DatabaseStore {
     } else {
       this.data = getInitialSeedData();
     }
+    this.generation++;
     this.save();
     return this.data;
   }
 
+  /** Demo environments only: replaces everything with the sample office, keeping the manager who asked signed in. */
+  public async replaceWithDemoData(requester: User): Promise<void> {
+    await this.createBackup();
+    const sessions = this.get().sessions.filter((s) => s.userId === requester.id);
+    const demo = getInitialSeedData();
+    demo.users = [...demo.users.filter((u) => u.id !== requester.id && u.username !== requester.username), requester];
+    this.replaceData({ ...demo, sessions }, this.version);
+    this.save();
+  }
+
   public clearAllData(): AppDatabase {
-    this.data = {
-      settings: JSON.parse(JSON.stringify(defaultSettings)),
-      users: [],
-      sessions: [],
-      invitations: [],
-      accessRequests: [],
-      clients: [],
-      properties: [],
-      files: [],
-      tasks: [],
-      documents: [],
-      transactions: [],
-      addenda: [],
-      auditLogs: [],
-      workers: [],
-      fundEntries: [],
-      services: getDefaultServices(),
-      officeExpenses: [],
-    };
+    this.data = this.getEmptyDatabase();
+    this.generation++;
     this.save();
     return this.data;
   }
@@ -507,6 +512,28 @@ export class DatabaseStore {
   }
 
   /**
+   * Changes every time the in-memory document is replaced (conflict, failed write, reload, restore). A request
+   * that started on an older generation may have written into a document nobody will save.
+   */
+  public getGeneration(): number {
+    return this.generation;
+  }
+
+  /** Swaps the whole in-memory document; whatever was changed in the previous one and not stored is gone. */
+  private replaceData(data: AppDatabase, version: number) {
+    this.data = data;
+    this.version = version;
+    this.generation++;
+    this.persistedSeq = this.changeSeq;
+    this.lastSyncAt = Date.now();
+    this.runIntegrityChecks();
+  }
+
+  private hasUnsavedChanges(): boolean {
+    return this.changeSeq > this.persistedSeq;
+  }
+
+  /**
    * Save triggering serialized write queue with debouncing (at most 300ms).
    */
   public save() {
@@ -519,24 +546,15 @@ export class DatabaseStore {
     }
 
     // For PostgresStore, debounce at most 300ms and write through the queue
-    this.pendingSave = true;
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-    }
-
-    this.debounceTimer = setTimeout(() => {
-      this.flush().catch((err) => {
-        console.error('[DatabaseStore] Debounced save failed:', err);
-      });
-    }, 300);
-
-    if (this.debounceTimer && typeof (this.debounceTimer as any).unref === 'function') {
-      (this.debounceTimer as any).unref();
-    }
+    this.changeSeq++;
+    if (this.debounceTimer) clearTimeout(this.debounceTimer);
+    this.debounceTimer = setTimeout(() => void this.flush(), 300);
+    this.debounceTimer.unref?.();
   }
 
   /**
    * Immediately flush all pending writes through the serialized queue.
+   * Never rejects: use flushOrThrow to learn whether the changes were stored.
    */
   public async flush(): Promise<void> {
     if (this.debounceTimer) {
@@ -549,80 +567,89 @@ export class DatabaseStore {
       return;
     }
 
-    if (!this.pendingSave && !this.data) {
-      return this.writeQueue;
-    }
-
-    this.pendingSave = false;
-
     // Chain to serialize writes
-    this.writeQueue = this.writeQueue.then(async () => {
-      if (!this.data) return;
-      const snapshot = JSON.parse(JSON.stringify(this.data));
-      const expectedVersion = this.version;
-
-      try {
-        const res = await this.store.save(snapshot, expectedVersion);
-        this.version = res.version;
-        this.lastSaveError = null;
-        this.lastSyncAt = Date.now();
-        this.checkHourlyAutoBackup(snapshot);
-      } catch (err: any) {
-        if (err instanceof OptimisticLockError || err.name === 'OptimisticLockError') {
-          // Someone else (another instance, a CLI script, a manual edit) wrote first.
-          // NEVER overwrite their data with our stale snapshot: adopt the newer stored state instead and
-          // report a conflict, so the failed request can simply be retried on fresh data.
-          console.warn(`[DatabaseStore] Write conflict (expected version ${expectedVersion}). Adopting the newer stored state.`);
-          try {
-            const remote = await this.store.load();
-            if (remote && remote.data) {
-              this.data = remote.data;
-              this.version = remote.version || this.version;
-              this.lastSyncAt = Date.now();
-              this.runIntegrityChecks();
-            }
-          } catch (reloadErr) {
-            console.error('[DatabaseStore] Failed to reload after conflict:', reloadErr);
-          }
-          this.lastSaveError = new ConcurrentModificationError();
-        } else {
-          this.lastSaveError = err;
-          console.error('[DatabaseStore] Save error:', err);
-        }
-      }
-    });
-
+    this.writeQueue = this.writeQueue.then(() => this.writeSnapshot());
     return this.writeQueue;
   }
 
+  private async writeSnapshot(): Promise<void> {
+    if (!this.data) return;
+    const seq = this.changeSeq;
+    this.data.lastWriteId = crypto.randomUUID();
+    const json = JSON.stringify(this.data);
+    const snapshot = JSON.parse(json) as AppDatabase;
+    try {
+      this.version = await this.storeWithRetry(snapshot, this.version);
+      this.persistedJson = json;
+      this.persistedSeq = Math.max(this.persistedSeq, seq);
+      this.lastSyncAt = Date.now();
+      this.settleWaiters((w) => w.seq <= seq);
+      this.checkHourlyAutoBackup(snapshot);
+    } catch (err: any) {
+      const conflict = err?.name === 'OptimisticLockError';
+      if (conflict) {
+        console.warn(`[DatabaseStore] Write conflict (expected version ${this.version}). Adopting the newer stored state.`);
+      } else {
+        console.error('[DatabaseStore] Save error:', err);
+      }
+      // Users are told "not saved", so the change must really be gone: a payment left in memory would show on
+      // screens, be stored by the next write, and be recorded twice once the user tries again.
+      const stored = await this.store.load().catch(() => null);
+      if (stored?.data) this.replaceData(stored.data, stored.version);
+      else if (this.persistedJson) this.replaceData(JSON.parse(this.persistedJson), this.version);
+      this.settleWaiters(() => true, conflict ? new ConcurrentModificationError() : err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  /** One more try after a network error. The first attempt may have been stored although its answer was lost. */
+  private async storeWithRetry(snapshot: AppDatabase, expectedVersion: number): Promise<number> {
+    try {
+      return (await this.store.save(snapshot, expectedVersion)).version;
+    } catch (err: any) {
+      if (err?.name === 'OptimisticLockError') throw err;
+      await new Promise((r) => setTimeout(r, Number(process.env.DB_SAVE_RETRY_MS ?? 300)));
+    }
+    try {
+      return (await this.store.save(snapshot, expectedVersion)).version;
+    } catch (err: any) {
+      const stored = err?.name === 'OptimisticLockError' ? await this.store.load().catch(() => null) : null;
+      if (stored && stored.data.lastWriteId === snapshot.lastWriteId) return stored.version;
+      throw err;
+    }
+  }
+
+  private settleWaiters(which: (w: { seq: number }) => boolean, error?: Error) {
+    const settled = this.waiters.filter(which);
+    this.waiters = this.waiters.filter((w) => !settled.includes(w));
+    for (const w of settled) {
+      if (error) w.reject(error);
+      else w.resolve();
+    }
+  }
+
   /**
-   * Like flush(), but reports failure. Use it before telling a user that a money-related write succeeded:
-   * the normal save path is fire-and-forget and only logs errors.
+   * Resolves once everything changed so far is stored, and rejects when it is not (it is then undone in memory
+   * too, so the same request can simply be sent again). Pass the generation the request started on to also
+   * detect a document replaced while the handler was waiting for something else.
    */
-  public async flushOrThrow(): Promise<void> {
+  public async flushOrThrow(startedOn: number = this.generation): Promise<void> {
+    if (startedOn !== this.generation) throw new ConcurrentModificationError();
+
     if (this.store.type === 'file') {
       // save() already wrote synchronously; only report a failed write
-      if (this.lastSaveError) {
-        const err = this.lastSaveError;
-        this.lastSaveError = null;
-        throw err instanceof Error ? err : new Error(String(err));
-      }
-      return;
-    }
-
-    if (this.pendingSave || this.debounceTimer) {
-      this.lastSaveError = null;
-      await this.flush();
-    } else {
-      // Nothing new to write: just wait for any in-flight write (it may contain our changes)
-      await this.writeQueue;
-    }
-
-    if (this.lastSaveError) {
+      if (!this.lastSaveError) return;
       const err = this.lastSaveError;
       this.lastSaveError = null;
+      const { data, version } = this.readDbFile();
+      this.replaceData(data, version);
       throw err instanceof Error ? err : new Error(String(err));
     }
+
+    if (!this.hasUnsavedChanges()) return;
+    const stored = new Promise<void>((resolve, reject) => this.waiters.push({ seq: this.changeSeq, resolve, reject }));
+    // Without a timer the write that carries our changes is already in the queue
+    if (this.debounceTimer) void this.flush();
+    return stored;
   }
 
   /**
@@ -632,19 +659,17 @@ export class DatabaseStore {
    */
   public async refreshIfStale(maxAgeMs = 1500): Promise<void> {
     if (this.store.type === 'file' || typeof this.store.peekVersion !== 'function') return;
-    if (!this.data || this.pendingSave || this.debounceTimer) return;
+    if (!this.data || this.hasUnsavedChanges()) return;
     const now = Date.now();
     if (now - this.lastSyncAt < maxAgeMs) return;
     this.lastSyncAt = now;
     try {
       const remoteVersion = await this.store.peekVersion();
-      if (remoteVersion !== null && remoteVersion > this.version && !this.pendingSave) {
+      if (remoteVersion !== null && remoteVersion > this.version && !this.hasUnsavedChanges()) {
         await this.writeQueue;
         const remote = await this.store.load();
-        if (remote && remote.data && remote.version > this.version && !this.pendingSave) {
-          this.data = remote.data;
-          this.version = remote.version;
-          this.runIntegrityChecks();
+        if (remote && remote.data && remote.version > this.version && !this.hasUnsavedChanges()) {
+          this.replaceData(remote.data, remote.version);
           console.log(`[DatabaseStore] Reloaded newer data from store (version ${this.version}).`);
         }
       }
@@ -665,9 +690,13 @@ export class DatabaseStore {
   }
 
   public async createBackup(): Promise<BackupSummary> {
-    await this.flush();
+    return this.takeBackup();
+  }
+
+  private async takeBackup(keepBackupId?: string | number): Promise<BackupSummary> {
+    await this.flushOrThrow();
     const snapshot = JSON.parse(JSON.stringify(this.get()));
-    return this.store.backup(snapshot, this.version);
+    return this.store.backup(snapshot, this.version, keepBackupId);
   }
 
   public async listBackups(): Promise<BackupSummary[]> {
@@ -676,19 +705,13 @@ export class DatabaseStore {
 
   public async restoreBackup(backupId: string | number, actor: string = 'المسير'): Promise<void> {
     // 1) Safety net: snapshot the CURRENT state first so a wrong restore can itself be undone.
-    //    If this fails we abort instead of restoring blindly.
-    await this.createBackup();
+    //    If this fails we abort instead of restoring blindly. The rotation must spare the one being restored.
+    await this.takeBackup(backupId);
 
+    const previous = this.get();
     const res = await this.store.restore(backupId);
-    this.data = res.data;
-    this.version = res.version;
-    this.runIntegrityChecks();
-
-    // 2) A restored backup carries the sessions / users / password hashes of its own time.
-    //    Never resurrect old sessions (e.g. ones that were revoked after the backup was taken).
-    this.data.sessions = [];
-    // Same for personal MCP links: a backup must not bring a revoked link back to life.
-    for (const access of Object.values(this.data.mcp?.users ?? {})) delete access.tokenHash;
+    this.replaceData(res.data, Math.max(res.version, this.store.type === 'file' ? this.version + 1 : 0));
+    this.keepRevocations(previous);
     this.save();
 
     this.logAudit(
@@ -698,6 +721,35 @@ export class DatabaseStore {
       actor,
       `تم استعادة النسخة الاحتياطية #${backupId} بنجاح (الإصدار: ${res.version}). تم أخذ نسخة من الحالة السابقة وإنهاء كل الجلسات.`
     );
+  }
+
+  /**
+   * A restored backup carries the access rights of its own time. Whatever was closed since then stays closed:
+   * sessions, disabled accounts, portal links, invitations, password-reset links and personal MCP links.
+   */
+  private keepRevocations(previous: AppDatabase) {
+    const data = this.data!;
+    data.sessions = [];
+    for (const access of Object.values(data.mcp?.users ?? {})) delete access.tokenHash;
+
+    const disabled = new Set(previous.users.filter((u) => u.isDisabled).map((u) => u.id));
+    const someManagerLeft = data.users.some((u) => u.role === 'manager' && !u.isDisabled && !disabled.has(u.id));
+    for (const user of data.users) {
+      delete user.resetTokenHash;
+      delete user.resetTokenExpiresAt;
+      // Never lock everybody out: without another manager, the backup's own managers stay usable
+      if (disabled.has(user.id) && (user.role !== 'manager' || someManagerLeft)) user.isDisabled = true;
+    }
+    for (const client of data.clients) {
+      const now = previous.clients.find((c) => c.id === client.id);
+      if (!now) continue;
+      const { tokenHash, tokenExpiresAt, tokenRevoked, allowPortalLink } = now;
+      Object.assign(client, { tokenHash, tokenExpiresAt, tokenRevoked, allowPortalLink });
+    }
+    for (const invitation of data.invitations) {
+      const now = previous.invitations.find((i) => i.id === invitation.id);
+      if (now) Object.assign(invitation, { isUsed: now.isUsed, usedAt: now.usedAt, isRevoked: now.isRevoked });
+    }
   }
 
   private registerShutdownHooks() {

@@ -2,6 +2,7 @@ import '../test_env.ts'; // must stay first: isolates the database
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { db } from '../db.ts';
+import { purgeDeletedBlobs } from '../blobTrash.ts';
 import { getBlobStore } from '../blobstore/index.ts';
 import {
   setupScenarioServer, addSession, api, ok, office, workshop, stored, patch, pay, deposit, expense, userId, worker, D,
@@ -185,6 +186,7 @@ describe('D. التحقق من المدخلات والميزات الناقصة'
     const key = db.get().documents.find((d) => d.id === doc.id)!.storageKey!;
     assert.ok(await getBlobStore().get(key));
     await ok('DELETE', `/api/files/${f.id}`);
+    await purgeDeletedBlobs(db, getBlobStore()); // the daily maintenance; K-01 and K-05 cover the wait for backups
     assert.equal(await getBlobStore().get(key).catch(() => null), null);
   });
 

@@ -251,9 +251,10 @@ function inferClientName(req: Request): string | undefined {
     if (allowed !== undefined && (!Array.isArray(allowed) || allowed.some((n) => !tools.some((t) => t.name === n)))) {
       return void res.status(400).json({ error: 'قائمة العمليات غير صالحة' });
     }
+    if (on === undefined && allowed === undefined) return void res.status(400).json({ error: 'لا يوجد تغيير لحفظه' });
     if (on !== undefined) config.off = !on;
     if (allowed !== undefined) config.allowed = [...new Set<string>(allowed)];
-    db.logAudit('user', req.user!.id, 'تعديل سياسة MCP', req.user!.displayName, on !== undefined ? (on ? 'تشغيل الربط' : 'إيقاف الربط') : `العمليات المسموحة: ${config.allowed!.length}`);
+    db.logAudit('user', req.user!.id, 'تعديل سياسة MCP', req.user!.displayName, on !== undefined ? (on ? 'تشغيل الربط' : 'إيقاف الربط') : `العمليات المسموحة: ${allowed.length}`);
     res.json({ ok: true });
   });
 

@@ -85,7 +85,7 @@ export function registerClientsRoutes(app: Express): void {
       phone: String(phone).trim(),
       email: email ? String(email).trim() : undefined,
       address: address ? String(address).trim() : undefined,
-      notes: notes ? String(notes).trim() : undefined,
+      notes: typeof notes === 'string' ? notes.trim() || undefined : undefined,
       acquisitionChannel: acq.channel || (acq.referrerTag ? 'referral' : undefined),
       acquisitionPlatform: acq.platform,
       referrerTag: acq.referrerTag,
@@ -162,8 +162,8 @@ export function registerClientsRoutes(app: Express): void {
       marketingTags,
     } = req.body;
 
-    const nextName = name !== undefined ? String(name).trim() : client.name;
-    const nextPhone = phone !== undefined ? String(phone).trim() : client.phone;
+    const nextName = name !== undefined ? String(name ?? '').trim() : client.name;
+    const nextPhone = phone !== undefined ? String(phone ?? '').trim() : client.phone;
 
     if (!nextName) {
       return res.status(400).json({ error: 'يرجى إدخال اسم الزبون الكامل' });
@@ -177,9 +177,9 @@ export function registerClientsRoutes(app: Express): void {
 
     client.name = nextName;
     client.phone = nextPhone;
-    if (email !== undefined) client.email = String(email).trim() || undefined;
-    if (address !== undefined) client.address = String(address).trim() || undefined;
-    if (notes !== undefined) client.notes = String(notes).trim() || undefined;
+    if (email !== undefined) client.email = String(email ?? '').trim() || undefined;
+    if (address !== undefined) client.address = String(address ?? '').trim() || undefined;
+    if (notes !== undefined) client.notes = typeof notes === 'string' ? notes.trim() || undefined : undefined;
     if (status !== undefined) client.status = status;
     if (acquisitionChannel !== undefined) {
       client.acquisitionChannel = VALID_ACQUISITION_CHANNELS.includes(acquisitionChannel)
@@ -187,15 +187,13 @@ export function registerClientsRoutes(app: Express): void {
         : undefined;
     }
     if (acquisitionPlatform !== undefined) {
-      client.acquisitionPlatform = String(acquisitionPlatform).trim() || undefined;
+      client.acquisitionPlatform = String(acquisitionPlatform ?? '').trim() || undefined;
     }
     if (referrerTag !== undefined) {
       client.referrerTag = normalizeReferrerTag(referrerTag);
     }
     if (marketingTags !== undefined) {
-      client.marketingTags = Array.isArray(marketingTags)
-        ? marketingTags.map((t: unknown) => String(t).trim()).filter(Boolean)
-        : undefined;
+      client.marketingTags = sanitizeAcquisitionFields({ marketingTags }).marketingTags;
     }
     client.updatedAt = new Date().toISOString();
 

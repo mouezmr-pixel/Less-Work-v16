@@ -165,7 +165,12 @@ export function registerAdminRoutes(app: Express): void {
       }
       const requesterId = req.user!.id;
       try {
+        if (!(await db.listBackups()).some((b) => String(b.id) === String(backupId))) {
+          res.status(404).json({ error: 'النسخة الاحتياطية غير موجودة' });
+          return;
+        }
         await db.restoreBackup(backupId, req.user!.displayName);
+        res.locals.dbGeneration = db.getGeneration(); // this request replaced the document itself
 
         // All sessions were cleared by the restore. If the requesting manager still exists (and is enabled)
         // in the restored data, give them a fresh session so the UI keeps working; otherwise they log in again.
@@ -197,11 +202,20 @@ export function registerAdminRoutes(app: Express): void {
     '/api/admin/reset-seed',
     authMiddleware,
     requireRoles(['manager']),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       if (process.env.ALLOW_DEMO_SEED !== 'true') {
         return res.status(400).json({ error: 'استعادة البيانات النموذجية معطلة (ALLOW_DEMO_SEED=true مطلوب)' });
       }
-      db.resetToSeed();
+      if (req.body?.confirm !== 'RESET') {
+        return res.status(400).json({ error: 'يتطلب هذا الإجراء تأكيداً صريحاً (confirm=RESET)' });
+      }
+      try {
+        await db.replaceWithDemoData(req.user!);
+      } catch (err) {
+        console.error('[reset-seed] failed:', err);
+        return res.status(500).json({ error: 'تعذر إنشاء نسخة احتياطية قبل الاستعادة، تم إلغاء العملية' });
+      }
+      res.locals.dbGeneration = db.getGeneration();
       db.logAudit(
         'file',
         'system',
@@ -233,6 +247,7 @@ export function registerAdminRoutes(app: Express): void {
         return res.status(500).json({ error: 'تعذر إنشاء نسخة احتياطية قبل المسح، تم إلغاء العملية' });
       }
       db.clearAllData();
+      res.locals.dbGeneration = db.getGeneration();
       res.json({
         success: true,
         message: 'تم مسح جميع البيانات وجميع المستخدمين (بعد أخذ نسخة احتياطية). سيُطلب إنشاء مسير جديد.',
