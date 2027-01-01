@@ -186,7 +186,11 @@ describe('D. التحقق من المدخلات والميزات الناقصة'
     const key = db.get().documents.find((d) => d.id === doc.id)!.storageKey!;
     assert.ok(await getBlobStore().get(key));
     await ok('DELETE', `/api/files/${f.id}`);
-    await purgeDeletedBlobs(db, getBlobStore()); // the daily maintenance; K-01 and K-05 cover the wait for backups
+    await db.createBackup();
+    await purgeDeletedBlobs(db, getBlobStore()); // the daily maintenance
+    assert.ok(await getBlobStore().get(key), 'the hourly backup from before the deletion may still bring the document back');
+    for (let i = 0; i < 30; i++) await db.createBackup(); // newer ones replace it
+    await purgeDeletedBlobs(db, getBlobStore());
     assert.equal(await getBlobStore().get(key).catch(() => null), null);
   });
 

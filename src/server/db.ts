@@ -544,6 +544,7 @@ export class DatabaseStore {
     if (this.store.type === 'file') {
       this.version++;
       this.saveSyncFile();
+      if (!this.lastSaveError) this.checkHourlyAutoBackup(this.data);
       return;
     }
 

@@ -252,6 +252,32 @@ for (const kind of ['file', 'postgres'] as const) {
       assert.deepEqual(names(), ['عمل اليوم']);
     });
 
+    test('J-06 نسخة تلقائية كل ساعة أثناء العمل، كما تعد شاشة الإعدادات', async () => {
+      const fresh = new DatabaseStore(kind === 'file' ? new FileStore(tmp('hourly')) : new PostgresStore({ client: new FakeSupabaseClient() }));
+      await fresh.ready();
+      const realNow = Date.now;
+      let now = realNow();
+      Date.now = () => now;
+      const work = async (name: string) => {
+        fresh.get().clients = [{ id: 'c', name, phone: '0', createdAt: D, updatedAt: D } as any];
+        fresh.save();
+        await fresh.flushOrThrow();
+        await new Promise((r) => setTimeout(r, 5));
+        return (await fresh.listBackups()).length;
+      };
+      try {
+        assert.equal(await work('الساعة الأولى'), 1);
+        now += 30 * 60_000;
+        assert.equal(await work('بعد نصف ساعة'), 1, 'not at every save');
+        now += 31 * 60_000;
+        assert.equal(await work('الساعة الثانية'), 2);
+        await fresh.restoreBackup((await fresh.listBackups()).at(-1)!.id, 'المسير');
+        assert.equal(fresh.get().clients[0].name, 'الساعة الأولى');
+      } finally {
+        Date.now = realNow;
+      }
+    });
+
     test('J-04 رقم الإصدار لا يرجع إلى الوراء بعد الاستعادة', async () => {
       const b = await store.createBackup();
       for (let i = 0; i < 5; i++) await setClients(`n${i}`);
