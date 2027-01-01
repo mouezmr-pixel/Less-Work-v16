@@ -682,7 +682,7 @@ export const fr: TranslationDictionary = {
     targetTasksLabel: 'Objectif hebdomadaire (tâches)',
     toastCostSaved: 'Profil de coût et productivité enregistré',
     kpiTotalRevenueHT: 'Chiffre d’affaires cabinet (HT)',
-    kpiTotalRevenueSub: 'Honoraires d’étude HT + suivi chantier (hors TVA et caisse maître d’ouvrage)',
+    kpiTotalRevenueSub: 'Honoraires d’étude HT (devis acceptés) + suivi chantier (hors TVA et caisse maître d’ouvrage)',
     kpiTotalCosts: 'Coûts cumulés (Équipe + Directs)',
     kpiNetProfit: 'Marge nette du cabinet',
     kpiAvgMargin: 'Taux de marge moyen',

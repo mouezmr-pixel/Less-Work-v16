@@ -13,9 +13,9 @@ import {
   TreasuryReceivableItem,
   TreasuryTvaFileSummary,
 } from '../types/index.ts';
-import { computeFundSummary } from './fund.ts';
+import { computeFundSummary, isUnagreedFollowUp } from './fund.ts';
 import { computeFileBalance, roundHalfUp, TransactionRecord } from './money.ts';
-import { isCancelledFile, isOfficeAccountEnabled, isProjectFundEnabled, isRejectedQuote, isUnagreedQuote } from './rules.ts';
+import { isCancelledFile, isOfficeAccountEnabled, isProjectFundEnabled, isUnagreedQuote } from './rules.ts';
 
 export const OFFICE_EXPENSE_CATEGORIES: OfficeOperatingExpenseCategory[] = [
   'rent',
@@ -340,12 +340,14 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
       continue;
     }
 
+    let pendingAmount = 0;
     if (isOfficeAccountEnabled(file) && file.status !== 'closed') {
       const bal = computeFileBalance(file.fee_total, fileTxMap.get(file.id) || []);
-      if (bal.remainingBalance > 0 && !isRejectedQuote(file, bal.totalPaid)) {
-        const isPending = isUnagreedQuote(file, bal.totalPaid);
-        if (!isPending) activeStudyReceivables += bal.remainingBalance;
-        (isPending ? pendingQuoteFiles : activeStudyFiles).push({
+      if (isUnagreedQuote(file, bal.totalPaid)) {
+        pendingAmount += bal.remainingBalance;
+      } else if (bal.remainingBalance > 0) {
+        activeStudyReceivables += bal.remainingBalance;
+        activeStudyFiles.push({
           fileId: file.id,
           fileCode: file.code,
           fileTitle: file.title,
@@ -359,11 +361,14 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
     }
 
     if (isProjectFundEnabled(file)) {
-      const fundSummary = computeFundSummary(fileFundMap.get(file.id) || [], {
+      const entries = fileFundMap.get(file.id) || [];
+      const fundSummary = computeFundSummary(entries, {
         file,
         monthCountingMethod: input.monthCountingMethod,
       });
-      if (fundSummary.deferredOfficeFee > 0) {
+      if (isUnagreedFollowUp(file, entries)) {
+        pendingAmount += fundSummary.deferredOfficeFee;
+      } else if (fundSummary.deferredOfficeFee > 0) {
         const covered = Math.max(0, Math.min(fundSummary.deferredOfficeFee, fundSummary.actualCashInFund));
         deferredWorkshopFees += fundSummary.deferredOfficeFee;
         deferredWorkshopCoveredByCash += covered;
@@ -378,6 +383,20 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
           coveredByCash: covered,
         });
       }
+    }
+
+    // A refused quote is not waiting for anything
+    if (pendingAmount > 0 && file.quoteStatus !== 'rejected') {
+      pendingQuoteFiles.push({
+        fileId: file.id,
+        fileCode: file.code,
+        fileTitle: file.title,
+        clientId: file.clientId,
+        clientName,
+        status: file.status,
+        remainingBalance: pendingAmount,
+        paymentDueDate: file.paymentDueDate ?? null,
+      });
     }
   }
 
@@ -408,6 +427,9 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
     if (!file.taxEnabled) continue;
     const periodColl = periodTvaByFile.get(file.id) || { ttc: 0, tva: 0 };
     if (isCancelledFile(file) && periodColl.ttc <= 0) continue;
+    // Not a contract yet. Kept only when money moved in the period, so the collected columns still add up
+    const totalPaid = computeFileBalance(file.fee_total, fileTxMap.get(file.id) || []).totalPaid;
+    if (isUnagreedQuote(file, totalPaid) && periodColl.ttc === 0) continue;
 
     const taxRate = Number(file.taxRate ?? 19);
     const taxLabel = file.taxLabel?.trim() || 'TVA';

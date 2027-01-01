@@ -682,7 +682,7 @@ export const ar: TranslationDictionary = {
     targetTasksLabel: 'الهدف الأسبوعي للمهام',
     toastCostSaved: 'تم حفظ ملف الكلفة والإنتاجية بنجاح',
     kpiTotalRevenueHT: 'إجمالي إيرادات المكتب (HT)',
-    kpiTotalRevenueSub: 'أتعاب الدراسات + إشراف الورشة دون الرسوم أو صندوق المالك',
+    kpiTotalRevenueSub: 'أتعاب الدراسات المقبولة + إشراف الورشة دون الرسوم أو صندوق المالك',
     kpiTotalCosts: 'إجمالي التكاليف (فريق + مباشرة)',
     kpiNetProfit: 'صافي ربح المكتب',
     kpiAvgMargin: 'متوسط هامش الربحية',

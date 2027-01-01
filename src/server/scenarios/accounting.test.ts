@@ -221,6 +221,7 @@ describe('B. المنطق المحاسبي', () => {
 
   test('B-23 الربحية تطرح المبالغ المشطوبة من مداخيل الملف', async () => {
     const f = await office({ taxEnabled: true, taxRate: 19 }); // 100,000 HT / 119,000 TTC
+    await ok('PATCH', `/api/files/${f.id}`, { quoteStatus: 'accepted' });
     await ok('POST', `/api/files/${f.id}/finance/write-off`, { amount: 59_500, settlementKind: 'bad_debt', note: 'تعذر', date: D });
     assert.equal((await profit(f.id)).officeStudyRevenueHT, 50_000);
   });
@@ -271,6 +272,57 @@ describe('B. المنطق المحاسبي', () => {
     const after = (await treasury()).claims;
     assert.equal(after.activeStudyReceivables, before.activeStudyReceivables + 70_000);
     assert.equal(after.pendingQuotesTotal, before.pendingQuotesTotal);
+  });
+
+  test('B-38 أتعاب ورشة شهرية أو على قيمة العقد لا تُستحق قبل القبول أو أول حركة في الصندوق', async () => {
+    for (const snapshot of [{ pricingMethod: 'monthly', value: 40_000 }, { percentageBasis: 'contract_value' }]) {
+      const before = (await treasury()).claims;
+      const f = await workshop(snapshot, { startDate: D });
+      const draft = (await treasury()).claims;
+      assert.equal(draft.deferredWorkshopFees, before.deferredWorkshopFees);
+      assert.equal(draft.totalCollectibleClaims, before.totalCollectibleClaims);
+      assert.ok(draft.pendingQuotesTotal > before.pendingQuotesTotal);
+      assert.equal(await profit(f.id), undefined);
+
+      await deposit(f.id, 500_000);
+      const fee = (await fund(f.id)).accruedOfficeFee;
+      assert.ok(fee > 0);
+      const moving = (await treasury()).claims;
+      assert.equal(moving.deferredWorkshopFees, before.deferredWorkshopFees + fee);
+      assert.equal(moving.pendingQuotesTotal, before.pendingQuotesTotal);
+      assert.equal((await profit(f.id)).workshopSupervisionRevenueHT, fee);
+    }
+  });
+
+  test('B-39 مقايسة غير مقبولة لا تظهر في الربحية ولا في ملخص TVA حتى تُقبل', async () => {
+    const tva = async (id: string) => (await treasury()).tvaSummary.files.find((x: any) => x.fileId === id);
+    const totalBefore = (await treasury()).tvaSummary.totalContractTtc;
+    const f = await office({ taxEnabled: true, taxRate: 19 });
+    assert.equal(await profit(f.id), undefined);
+    assert.equal(await tva(f.id), undefined);
+    assert.equal((await treasury()).tvaSummary.totalContractTtc, totalBefore);
+
+    await ok('PATCH', `/api/files/${f.id}`, { quoteStatus: 'accepted' });
+    assert.equal((await profit(f.id)).officeStudyRevenueHT, 100_000);
+    assert.equal((await tva(f.id)).contractTtc, 119_000);
+  });
+
+  test('B-40 مصروف مباشر على مقايسة غير مقبولة يظهر خسارة ولا يختفي', async () => {
+    const f = await office();
+    await ok('POST', `/api/files/${f.id}/office-costs`, { category: 'topography', title: 'رفع', amount: 40_000 });
+    const row = await profit(f.id);
+    assert.equal(row.officeRevenueHT, 0);
+    assert.equal(row.directCostsTotal, 40_000);
+    assert.ok(row.netProfit <= -40_000);
+  });
+
+  test('B-41 ملف بمسارين غير مقبول: أتعاب الورشة الجارية تبقى وأتعاب الدراسة تُستثنى', async () => {
+    const f = await office({ projectFundEnabled: true });
+    await deposit(f.id, 200_000);
+    await expense(f.id, 100_000);
+    const row = await profit(f.id);
+    assert.equal(row.officeStudyRevenueHT, 0);
+    assert.equal(row.workshopSupervisionRevenueHT, (await fund(f.id)).accruedOfficeFee);
   });
 
   test('B-26 الملف المتنازع عليه: تفاصيل أتعاب الورشة تساوي المجموع', async () => {

@@ -20,6 +20,7 @@ import { roundHalfUp, getAlgeriaTodayIso } from './money.ts';
 import { calculateFollowUpFee } from './services.ts';
 import type { MonthCountingMethod, PercentageBasis } from '../types/index.ts';
 import { computeProjectProgress } from './progress.ts';
+import { isUnagreedQuote } from './rules.ts';
 import type { AppLanguage } from '../i18n/types.ts';
 
 export const WORKSHOP_CHAPTER_PRESETS_FR: Record<string, string> = {
@@ -547,6 +548,16 @@ export interface ComputeFundSummaryOptions {
   file?: FollowUpFileInput | null;
   monthCountingMethod?: MonthCountingMethod;
   asOf?: string;
+}
+
+/**
+ * Same rule as `isUnagreedQuote`, for the follow-up fee of a workshop: monthly and contract-value fees accrue by
+ * themselves, so they only count once the quote is accepted or the fund really moved.
+ */
+export function isUnagreedFollowUp(file: { quoteStatus?: string }, entries: FundEntry[]): boolean {
+  const reversed = new Set(entries.map((e) => e.reversalOfId).filter(Boolean));
+  const moved = entries.some((e) => e.type !== 'reversal' && !reversed.has(e.id));
+  return !moved && isUnagreedQuote(file);
 }
 
 /**

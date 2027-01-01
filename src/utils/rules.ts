@@ -246,13 +246,9 @@ export function isCancelledFile(
   return Boolean(file.closeReason && file.closeReason !== 'completed');
 }
 
-/** A quote the client refused and never paid anything on: it is neither a claim nor revenue. */
-export function isRejectedQuote(file?: { quoteStatus?: string } | null, totalPaid = 0): boolean {
-  return file?.quoteStatus === 'rejected' && totalPaid <= 0;
-}
-
 /**
- * A quote the client has not accepted (still a draft, or refused) and never paid anything on: nothing is owed yet.
+ * A quote the client has not accepted (still a draft, or refused) and never paid anything on: nothing is owed yet,
+ * and it is neither revenue nor a contract. For workshop follow-up fees see `isUnagreedFollowUp`.
  * A payment counts as agreement, so its remaining balance is a claim even if nobody pressed "accept".
  */
 export function isUnagreedQuote(file?: { quoteStatus?: string } | null, totalPaid = 0): boolean {

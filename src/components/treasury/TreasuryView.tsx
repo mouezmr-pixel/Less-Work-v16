@@ -1072,8 +1072,8 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                         <FileText className="w-4 h-4 text-[var(--brand-text)]" />
                         <span>
                           {isFr
-                            ? 'Tableau fiscal des dossiers soumis à la TVA (prêt pour le comptable).'
-                            : 'كشف الملفات الخاضعة للضريبة على القيمة المضافة (TVA) جاهز للمحاسب.'}
+                            ? 'Tableau fiscal des dossiers soumis à la TVA, hors devis non acceptés (prêt pour le comptable).'
+                            : 'كشف الملفات الخاضعة للضريبة على القيمة المضافة (TVA)، دون المقايسات غير المقبولة، جاهز للمحاسب.'}
                         </span>
                       </div>
                       <Button variant="secondary" size="sm" onClick={handleExportCsv}>

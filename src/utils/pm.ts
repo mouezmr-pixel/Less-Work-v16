@@ -14,10 +14,10 @@ import {
   isCancelledFile,
   isOfficeAccountEnabled,
   isProjectFundEnabled,
-  isRejectedQuote,
+  isUnagreedQuote,
 } from './rules.ts';
 import { computeFileBalance, roundHalfUp, TransactionRecord, getAlgeriaTodayIso } from './money.ts';
-import { computeFundSummary } from './fund.ts';
+import { computeFundSummary, isUnagreedFollowUp } from './fund.ts';
 import type { AppLanguage } from '../i18n/types.ts';
 
 export type ScheduleHealth = 'on_track' | 'soon' | 'overdue' | 'no_date';
@@ -405,7 +405,7 @@ export function computeProfitabilityAnalytics(
   const userMap = new Map(users.map((u) => [u.id, u]));
   const todayIso = getAlgeriaTodayIso(now);
 
-  // Exclude cancelled / rejected / duplicate files from firm profitability ranking
+  // Exclude cancelled / duplicate files and unaccepted quotes from firm profitability ranking
   const txByFile = new Map<string, TransactionRecord[]>();
   for (const t of transactions) {
     const list = txByFile.get(t.fileId);
@@ -413,8 +413,19 @@ export function computeProfitabilityAnalytics(
     else txByFile.set(t.fileId, [t]);
   }
   const balances = new Map(files.map((f) => [f.id, computeFileBalance(f.fee_total, txByFile.get(f.id) || [])]));
+  const entriesByFile = new Map<string, FundEntry[]>();
+  for (const e of fundEntries) {
+    const list = entriesByFile.get(e.fileId);
+    if (list) list.push(e);
+    else entriesByFile.set(e.fileId, [e]);
+  }
+  const studyUnagreed = (f: FileItem) => isUnagreedQuote(f, balances.get(f.id)!.totalPaid);
+  const followUpUnagreed = (f: FileItem) => isUnagreedFollowUp(f, entriesByFile.get(f.id) || []);
+  // An unaccepted quote earns nothing. It stays listed only if the office already spent money on it: a real loss.
   const eligibleFiles = files.filter(
-    (f) => !isCancelledFile(f) && !isRejectedQuote(f, balances.get(f.id)!.totalPaid)
+    (f) =>
+      !isCancelledFile(f) &&
+      (!studyUnagreed(f) || !followUpUnagreed(f) || (f.officeDirectCosts || []).some((c) => !c.voidedAt && c.amount > 0))
   );
 
   const projectRows: ProjectProfitabilityRow[] = eligibleFiles.map((file) => {
@@ -423,7 +434,7 @@ export function computeProfitabilityAnalytics(
 
     // 1. Office Study Revenue (HT, strictly excluding pass-through TVA)
     let officeStudyRevenueHT = 0;
-    if (isOfficeAccountEnabled(file) && file.fee_total !== null && file.fee_total !== undefined && file.fee_total > 0) {
+    if (isOfficeAccountEnabled(file) && !studyUnagreed(file) && file.fee_total !== null && file.fee_total !== undefined && file.fee_total > 0) {
       if (file.fee_ht !== undefined && file.fee_ht !== null && file.fee_ht >= 0) {
         officeStudyRevenueHT = roundHalfUp(file.fee_ht);
       } else if (file.taxEnabled && (file.taxRate ?? 0) > 0) {
@@ -438,10 +449,10 @@ export function computeProfitabilityAnalytics(
 
     // 2. Earned Workshop Supervision Fee (strictly excluding owner's execution construction fund)
     let workshopSupervisionRevenueHT = 0;
-    if (file.kind === 'workshop' || isProjectFundEnabled(file)) {
+    if ((file.kind === 'workshop' || isProjectFundEnabled(file)) && !followUpUnagreed(file)) {
       // The same engine as the fund screen, so both always show the same fee
       workshopSupervisionRevenueHT = computeFundSummary(
-        fundEntries.filter((e) => e.fileId === file.id),
+        entriesByFile.get(file.id) || [],
         { file, monthCountingMethod: settings.monthCountingMethod, asOf: todayIso }
       ).accruedOfficeFee;
     }
