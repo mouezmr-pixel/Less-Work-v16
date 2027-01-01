@@ -627,22 +627,32 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
               {t.fund.addDepositBtn}
             </Button>
           )}
-          {(canDeposit || canSpend) && (
+          {canDeposit && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-[40px] font-bold"
+              onClick={() => setIsWithdrawalModalOpen(true)}
+              icon={<HandCoins className="w-4 h-4 text-[var(--brand-text)]" weight="regular" />}
+            >
+              {isFr ? 'Prélèvement bureau' : 'اقتطاع أتعاب المكتب'}
+            </Button>
+          )}
+          {canDeposit && summary.actualCashInFund > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-[40px] font-bold"
+              onClick={() => setIsOwnerRefundModalOpen(true)}
+              icon={<ArrowUUpLeft className="w-4 h-4 text-[var(--warn)]" weight="regular" />}
+            >
+              {isFr ? 'Rembourser reliquat' : 'إرجاع فائض للمالك'}
+            </Button>
+          )}
+          {canSpend && (
             <ActionMenu
               triggerLabel={isFr ? 'Autres actions' : 'إجراءات أخرى'}
               items={[
-                {
-                  label: isFr ? 'Prélèvement bureau' : 'اقتطاع أتعاب المكتب',
-                  icon: <HandCoins className="w-4 h-4 text-[var(--brand-text)]" weight="regular" />,
-                  hidden: !canDeposit,
-                  onClick: () => setIsWithdrawalModalOpen(true),
-                },
-                {
-                  label: isFr ? 'Rembourser reliquat' : 'إرجاع فائض للمالك',
-                  icon: <ArrowUUpLeft className="w-4 h-4 text-[var(--warn)]" weight="regular" />,
-                  hidden: !canDeposit || summary.actualCashInFund <= 0,
-                  onClick: () => setIsOwnerRefundModalOpen(true),
-                },
                 {
                   label: t.fund.typeRefund,
                   icon: <ArrowUUpLeft className="w-4 h-4 text-[var(--ok)]" weight="regular" />,

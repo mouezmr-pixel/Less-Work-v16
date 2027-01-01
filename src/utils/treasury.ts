@@ -116,6 +116,39 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
   const incomeItems: TreasuryIncomeItem[] = [];
   const periodTvaByFile = new Map<string, { ttc: number; tva: number }>();
 
+  // Pre-compute cumulative TVA per payment so installment rounding differences land on the last installment
+  const paymentTvaByTxId = new Map<string, number>();
+  const activePaymentsByFile = new Map<string, TransactionRecord[]>();
+  for (const tx of input.transactions) {
+    if (tx.type === 'reversal' || reversedTxIds.has(tx.id) || tx.isVoidedPair || tx.type !== 'payment') continue;
+    const arr = activePaymentsByFile.get(tx.fileId) || [];
+    arr.push(tx);
+    activePaymentsByFile.set(tx.fileId, arr);
+  }
+  for (const [fId, list] of activePaymentsByFile.entries()) {
+    const file = fileMap.get(fId);
+    const taxEnabled = Boolean(file?.taxEnabled && (file?.taxRate ?? 0) > 0);
+    const taxRate = taxEnabled ? Number(file?.taxRate ?? 19) : 0;
+    const sorted = [...list].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    let cumGross = 0;
+    let cumTva = 0;
+    for (const tx of sorted) {
+      const g = Math.max(0, Math.round(tx.amountMinor || 0));
+      if (!taxEnabled || g <= 0) {
+        paymentTvaByTxId.set(tx.id, 0);
+        continue;
+      }
+      cumGross += g;
+      const targetCumTva =
+        file?.fee_total && cumGross >= file.fee_total && typeof file.tax_amount === 'number'
+          ? Math.round(file.tax_amount)
+          : roundHalfUp((cumGross * taxRate) / (100 + taxRate));
+      const tvaForTx = Math.max(0, targetCumTva - cumTva);
+      cumTva = targetCumTva;
+      paymentTvaByTxId.set(tx.id, tvaForTx);
+    }
+  }
+
   for (const tx of input.transactions) {
     if (tx.type === 'reversal' || reversedTxIds.has(tx.id) || tx.isVoidedPair) {
       continue;
@@ -135,7 +168,12 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
     const taxEnabled = Boolean(file?.taxEnabled && (file?.taxRate ?? 0) > 0);
     const taxRate = taxEnabled ? Number(file?.taxRate ?? 19) : 0;
     const sign = tx.type === 'refund' ? -1 : 1;
-    const tvaPart = taxEnabled ? roundHalfUp((gross * taxRate) / (100 + taxRate)) : 0;
+    const tvaPart =
+      tx.type === 'payment' && paymentTvaByTxId.has(tx.id)
+        ? paymentTvaByTxId.get(tx.id)!
+        : taxEnabled
+          ? roundHalfUp((gross * taxRate) / (100 + taxRate))
+          : 0;
     const tvaAmount = sign * tvaPart;
     const netHtAmount = sign * (gross - tvaPart);
 

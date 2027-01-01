@@ -27,6 +27,7 @@ import {
 import { formatMoneyLTR } from '../../utils/format.ts';
 import { AuthenticatedRequest, authMiddleware, requireRoles, readIdempotencyKey, confirmDurable } from './shared.ts';
 import { fundChangeError, depositLeavesDeficit, ownerRefundable, lockedFileError } from '../fundGuards.ts';
+import { isProjectFundEnabled } from '../../utils/rules.ts';
 
 /** Stores a receipt image (validated data URL) in the blob store and returns its key and MIME type. */
 async function storeReceiptPhoto(entryId: string, dataUrl: string): Promise<{ key: string; mime: string }> {
@@ -143,6 +144,9 @@ export function registerFundRoutes(app: Express): void {
       const data = db.get();
       const file = data.files.find((f) => f.id === req.params.id);
       if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
+      if (!isProjectFundEnabled(file) && (file.kind !== 'workshop' || file.projectFundEnabled === false)) {
+        return res.status(400).json({ error: 'صندوق الورشة غير مفعّل على هذا الملف' });
+      }
       const locked = lockedFileError(file);
       if (locked) return res.status(400).json({ error: locked });
 
@@ -374,6 +378,13 @@ export function registerFundRoutes(app: Express): void {
       let { voucherNo } = req.body;
       let workerId = rawWorkerId;
 
+      if (rawQuantity !== undefined && rawQuantity !== '' && (!Number.isFinite(Number(rawQuantity)) || Number(rawQuantity) <= 0)) {
+        return res.status(400).json({ error: 'الكمية يجب أن تكون رقماً موجباً أكبر من الصفر' });
+      }
+      if (rawUnitPrice !== undefined && rawUnitPrice !== '' && (!Number.isFinite(Number(rawUnitPrice)) || Number(rawUnitPrice) <= 0)) {
+        return res.status(400).json({ error: 'سعر الوحدة يجب أن يكون رقماً موجباً أكبر من الصفر' });
+      }
+
       const parsedQty =
         rawQuantity !== undefined && rawQuantity !== '' && !isNaN(Number(rawQuantity))
           ? Number(rawQuantity)
@@ -383,6 +394,16 @@ export function registerFundRoutes(app: Express): void {
           ? Number(rawUnitPrice)
           : undefined;
 
+      const isCreditPurchase = Boolean(rawIsCredit);
+      const agreedTotalAmount = isCreditPurchase ? toMinorUnits(rawAgreedTotal) : undefined;
+      const settlementOfEntryId =
+        typeof rawSettlementOfId === 'string' && rawSettlementOfId.trim()
+          ? rawSettlementOfId.trim()
+          : undefined;
+
+      const hasExplicitAmount =
+        (req.body.amountMinor !== undefined && req.body.amountMinor !== '') ||
+        (req.body.amount !== undefined && req.body.amount !== '');
       const rawAmountInput =
         req.body.amountMinor !== undefined && req.body.amountMinor !== ''
           ? req.body.amountMinor
@@ -392,13 +413,17 @@ export function registerFundRoutes(app: Express): void {
               ? parsedQty * parsedUnitPrice
               : 0;
       const amountMinor = toMinorUnits(rawAmountInput);
-
-      const isCreditPurchase = Boolean(rawIsCredit);
-      const agreedTotalAmount = isCreditPurchase ? toMinorUnits(rawAgreedTotal) : undefined;
-      const settlementOfEntryId =
-        typeof rawSettlementOfId === 'string' && rawSettlementOfId.trim()
-          ? rawSettlementOfId.trim()
-          : undefined;
+      const targetTotalMinor = isCreditPurchase ? agreedTotalAmount : amountMinor;
+      if (
+        parsedQty !== undefined &&
+        parsedUnitPrice !== undefined &&
+        (isCreditPurchase ? agreedTotalAmount !== undefined : hasExplicitAmount)
+      ) {
+        const expectedMinor = toMinorUnits(parsedQty * parsedUnitPrice);
+        if (Math.abs(expectedMinor - (targetTotalMinor ?? 0)) > 1) {
+          return res.status(400).json({ error: 'المبلغ الإجمالي لا يطابق الكمية × سعر الوحدة' });
+        }
+      }
 
       const fileEntries = resolveFundEntries((data.fundEntries || []).filter((e) => e.fileId === file.id));
 
@@ -701,6 +726,13 @@ export function registerFundRoutes(app: Express): void {
         return res.status(400).json({ error: 'صورة الوصل غير صالحة (jpeg/png/webp حتى ~500KB)' });
       }
 
+      if (rawQuantity !== undefined && rawQuantity !== '' && (!Number.isFinite(Number(rawQuantity)) || Number(rawQuantity) <= 0)) {
+        return res.status(400).json({ error: 'الكمية يجب أن تكون رقماً موجباً أكبر من الصفر' });
+      }
+      if (rawUnitPrice !== undefined && rawUnitPrice !== '' && (!Number.isFinite(Number(rawUnitPrice)) || Number(rawUnitPrice) <= 0)) {
+        return res.status(400).json({ error: 'سعر الوحدة يجب أن يكون رقماً موجباً أكبر من الصفر' });
+      }
+
       const parsedQty =
         rawQuantity !== undefined && rawQuantity !== '' && !isNaN(Number(rawQuantity))
           ? Number(rawQuantity)
@@ -710,6 +742,9 @@ export function registerFundRoutes(app: Express): void {
           ? Number(rawUnitPrice)
           : undefined;
 
+      const hasExplicitAmount =
+        (req.body.amountMinor !== undefined && req.body.amountMinor !== '') ||
+        (req.body.amount !== undefined && req.body.amount !== '');
       const rawAmountInput =
         req.body.amountMinor !== undefined && req.body.amountMinor !== ''
           ? req.body.amountMinor
@@ -719,6 +754,17 @@ export function registerFundRoutes(app: Express): void {
               ? parsedQty * parsedUnitPrice
               : 0;
       const newAmountMinor = toMinorUnits(rawAmountInput);
+      const targetTotalMinor = meaning.isCreditPurchase ? meaning.agreedTotalAmount : newAmountMinor;
+      if (
+        parsedQty !== undefined &&
+        parsedUnitPrice !== undefined &&
+        (meaning.isCreditPurchase ? meaning.agreedTotalAmount !== undefined : hasExplicitAmount)
+      ) {
+        const expectedMinor = toMinorUnits(parsedQty * parsedUnitPrice);
+        if (Math.abs(expectedMinor - (targetTotalMinor ?? 0)) > 1) {
+          return res.status(400).json({ error: 'المبلغ الإجمالي لا يطابق الكمية × سعر الوحدة' });
+        }
+      }
       // A credit purchase may legitimately have nothing paid on the day
       if (newAmountMinor < 0 || (newAmountMinor === 0 && !meaning.isCreditPurchase)) {
         return res.status(400).json({ error: 'المبلغ المصحح يجب أن يكون أكبر من الصفر' });

@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { app } from '../../server.ts';
 import { db, hashToken } from './db.ts';
 import { hashPassword } from './auth.ts';
+import { computeTreasuryOverview } from '../utils/treasury.ts';
 
 let server: http.Server;
 let baseUrl = '';
@@ -661,5 +662,191 @@ describe('Review follow-up', () => {
     const finRes = await api('GET', `/api/files/${f.id}/finance`);
     assert.equal(finRes.status, 200);
     assert.equal(finRes.body.balance.remainingBalance, 0);
+  });
+
+  test('Medium (a): editing discount after quote acceptance returns 400 requiring an addendum', async () => {
+    const f = await office();
+    await accept(f.id);
+    const res = await api('PATCH', `/api/files/${f.id}`, { discountType: 'percent', discountValue: 10 });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.requiresAddendum, true);
+  });
+
+  test('Medium (b): payment rejects future dates (2030) and very old dates (1900)', async () => {
+    const f = await office();
+    const futureRes = await api('POST', `/api/files/${f.id}/payments`, { amount: 10_000, date: '2030-01-01' });
+    assert.equal(futureRes.status, 400);
+    assert.equal(futureRes.body.error, 'لا يمكن أن يكون التاريخ في المستقبل');
+    assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 10_000, date: '1900-01-01' })).status, 400);
+  });
+
+  test('Medium (c): 3 installments with 19% TVA sum to exact 19,000 TVA (last installment adjusted by diff)', async () => {
+    const f = await office({ taxEnabled: true, taxRate: 19 }); // 100,000 HT + 19,000 TVA = 119,000 TTC
+    assert.equal(f.fee_total, 119_000);
+    assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 40_000, date: '2026-06-01' })).status, 201);
+    assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 40_000, date: '2026-06-02' })).status, 201);
+    assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 39_000, date: '2026-06-03' })).status, 201);
+
+    const data = db.get();
+    const ov = computeTreasuryOverview({
+      files: data.files.filter((x) => x.id === f.id),
+      clients: data.clients,
+      transactions: data.transactions.filter((t) => t.fileId === f.id),
+      fundEntries: [],
+      officeExpenses: [],
+      from: '2026-06-01',
+      to: '2026-06-30',
+    });
+    assert.equal(ov.tvaSummary.totalCollectedTvaInPeriod, 19_000);
+  });
+
+  test('Medium (d): fund expense rejects qty*unitPrice != amount and negative qty/unitPrice', async () => {
+    const w = await workshop();
+    await deposit(w.id, 100_000);
+    assert.equal(
+      (await expense(w.id, 500, { quantity: 2, unitPrice: 1000 })).status,
+      400
+    );
+    assert.equal(
+      (await expense(w.id, 1000, { quantity: -2, unitPrice: 500 })).status,
+      400
+    );
+    assert.equal(
+      (await expense(w.id, 1000, { quantity: 2, unitPrice: -500 })).status,
+      400
+    );
+  });
+
+  test('Medium (e): rejects workshop fee > 100% and rejects fund deposit on office file without fund enabled', async () => {
+    const badW = await api('POST', '/api/files', {
+      clientName: 'زبون نسبة',
+      clientPhone: '0550887766',
+      propertyAddress: 'الوادي',
+      area_m2: 100,
+      kind: 'workshop',
+      contractValue: 1_000_000,
+      serviceSnapshot: { serviceName: 'متابعة', pricingMethod: 'percentage', value: 150 },
+    });
+    assert.equal(badW.status, 400);
+
+    const f = await office();
+    assert.equal((await deposit(f.id, 10_000)).status, 400);
+  });
+
+  test('Cancel-and-settle: rejects settleOfficeFeeToPaid when file has written-off amount', async () => {
+    const f = await office(); // 100,000
+    assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 60_000, date: D })).status, 201);
+    assert.equal(
+      (
+        await api('POST', `/api/files/${f.id}/finance/write-off`, {
+          amount: 20_000,
+          settlementKind: 'bad_debt',
+          note: 'شطب',
+        })
+      ).status,
+      201
+    );
+    const res = await api('PATCH', `/api/files/${f.id}`, {
+      status: 'closed',
+      closeReason: 'project_stopped',
+      settleOfficeFeeToPaid: true,
+    });
+    assert.equal(res.status, 400);
+  });
+
+  test('Rule 11: new workshop file defaults to actual_expenses and blocks withdrawal before/above R*expenses', async () => {
+    const w = await workshop({ value: 15 }); // no percentageBasis specified
+    assert.equal(w.serviceSnapshot.percentageBasis, 'actual_expenses');
+    await deposit(w.id, 1_000_000);
+    // Cannot withdraw before any expense
+    assert.equal(
+      (await api('POST', `/api/files/${w.id}/fund/office-withdrawals`, { amount: 1, date: D, description: 'أتعاب' })).status,
+      400
+    );
+    await expense(w.id, 400_000);
+    // 15% of 400,000 = 60,000 -> 60,001 rejected, 60,000 accepted
+    assert.equal(
+      (await api('POST', `/api/files/${w.id}/fund/office-withdrawals`, { amount: 60_001, date: D, description: 'أتعاب' })).status,
+      400
+    );
+    assert.equal(
+      (await api('POST', `/api/files/${w.id}/fund/office-withdrawals`, { amount: 60_000, date: D, description: 'أتعاب' })).status,
+      201
+    );
+  });
+
+  test('Rule 12: payment reversal in a later month is recorded in the original payment month in treasury', async () => {
+    const f = await office();
+    const pay = await api('POST', `/api/files/${f.id}/payments`, { amount: 50_000, date: '2026-06-15' });
+    assert.equal(pay.status, 201);
+    const rev = await api('POST', '/api/transactions/reverse', {
+      originalTransactionId: pay.body.transaction.id,
+      reversalReason: 'خطأ في الإدخال',
+    });
+    assert.equal(rev.status, 201);
+
+    const data = db.get();
+    const juneOv = computeTreasuryOverview({
+      files: data.files.filter((x) => x.id === f.id),
+      clients: data.clients,
+      transactions: data.transactions.filter((t) => t.fileId === f.id),
+      fundEntries: [],
+      officeExpenses: [],
+      from: '2026-06-01',
+      to: '2026-06-30',
+    });
+    assert.equal(juneOv.inflows.collectedStudyGross, 0);
+  });
+
+  test('Credit purchase with quantity × unitPrice works for add, partial settlement, and correction', async () => {
+    const w = await workshop();
+    await deposit(w.id, 500_000);
+
+    // 1. Add credit purchase with 100 * 900 = 90,000 agreed, 0 paid today
+    const buy0 = await expense(w.id, 0, {
+      workerId,
+      quantity: 100,
+      unitPrice: 900,
+      isCreditPurchase: true,
+      agreedTotalAmount: 90_000,
+    });
+    assert.equal(buy0.status, 201);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 90_000);
+
+    // 2. Add credit purchase with 100 * 900 = 90,000 agreed, 20,000 paid today
+    const buy20 = await expense(w.id, 20_000, {
+      workerId,
+      quantity: 100,
+      unitPrice: 900,
+      isCreditPurchase: true,
+      agreedTotalAmount: 90_000,
+    });
+    assert.equal(buy20.status, 201);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 160_000);
+
+    // 3. Mismatched qty * unitPrice vs agreedTotalAmount is rejected
+    const badBuy = await expense(w.id, 20_000, {
+      workerId,
+      quantity: 100,
+      unitPrice: 500,
+      isCreditPurchase: true,
+      agreedTotalAmount: 90_000,
+    });
+    assert.equal(badBuy.status, 400);
+
+    // 4. Partial settlement of buy20
+    const settle = await expense(w.id, 30_000, {
+      settlementOfEntryId: buy20.body.id,
+    });
+    assert.equal(settle.status, 201);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 130_000);
+
+    // 5. Correct buy20 paid amount with qty * unitPrice still matching agreedTotalAmount
+    const corr = await correct(w.id, buy20.body.id, 25_000, {
+      quantity: 100,
+      unitPrice: 900,
+    });
+    assert.equal(corr.status, 201);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 125_000);
   });
 });

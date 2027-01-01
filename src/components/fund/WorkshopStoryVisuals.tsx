@@ -418,8 +418,10 @@ export const FinancialPaceHero: React.FC<FinancialPaceHeroProps> = ({
                   ? 'Répartition indicative des fonds déposés (Alloué vs Réel)'
                   : 'التخصيص الاسترشادي للسيولة المودعة (المخصص مقابل الفعلي)'}
               </span>
-              <span className="text-xs text-[var(--mute)] font-mono">
-                {supervisionRatePercent}% · D = E_alloc × (1 + {supervisionRatePercent}%)
+              <span className="text-xs text-[var(--mute)]">
+                {isFr
+                  ? `Honoraires bureau ${supervisionRatePercent}% ajoutés aux dépenses des travaux`
+                  : `أتعاب المكتب ${supervisionRatePercent}% تضاف على مصاريف الأشغال`}
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
