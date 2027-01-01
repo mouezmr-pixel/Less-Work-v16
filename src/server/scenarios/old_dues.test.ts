@@ -180,6 +180,7 @@ describe('Z. سلامة استخراج التقرير', () => {
   test('Z-07 المؤكد هو ما تفسره السجلات وحدها؛ وكل شك يحوّله إلى مراجعة يدوية بسببه', () => {
     const cuts = [cut(100_000, 40_000)];
     const paid = pay('p1', 100_000);
+    assert.equal(only(book(40_000, [{ ...paid, recordedAt: '2026-04-01T08:00:00Z' }], cuts)).status, 'confirmed', 'typed in the same day, before');
     const sure = only(book(40_000, [paid, refund('r1', 10_000)], cuts));
     assert.deepEqual([sure.status, sure.checks, sure.due], ['confirmed', [], 50_000], 'a recorded partial refund is not a doubt');
 
@@ -198,6 +199,9 @@ describe('Z. سلامة استخراج التقرير', () => {
       ['cancelled twice', book(0, [pay('p0', 5_000), cancel('x1', pay('p0', 5_000)), cancel('x2', pay('p0', 5_000)), paid], [cut(100_000, 0)]), /أُلغيت أكثر من مرة/],
       ['a cancellation of nothing', book(40_000, [paid, cancel('x1', pay('gone', 5_000))], cuts), /حركة غير موجودة/],
       ['marked as cancelled, with no reversal', book(40_000, [{ ...paid, isVoidedPair: true }], cuts), /موسومة كملغاة/],
+      ['a payment typed in after the fee was lowered', book(40_000, [pay('p1', 30_000), pay('p2', 70_000, '2026-04-02')], cuts), /بعد آخر خفض/],
+      ['the same day, later', book(40_000, [{ ...paid, recordedAt: '2026-04-01T10:00:00Z' }], cuts), /بعد آخر خفض/],
+      ['a payment under another client', book(40_000, [{ ...paid, clientId: 'c2' }], cuts), /زبون آخر/],
       ['a broken amount', book(40_000, [paid, pay('p2', 0.5)], cuts), /مبلغ أو تاريخ غير صالح/],
     ];
     for (const [name, data, why] of cases) {
@@ -280,6 +284,86 @@ describe('Z. سلامة استخراج التقرير', () => {
           assert.ok(!r.printed.includes(client.name.slice(0, 4)) && !r.printed.includes(client.phone.slice(0, 6)), r.printed);
         }
       }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('Z-11 ملف ملغى أتعابه غير محددة وفيه مال مقبوض يُذكر خارج المجموع، ولا يختفي', () => {
+    for (const status of ['in_progress', 'closed']) {
+      const r = buildClientDuesReport(book(null, [pay('p1', 60_000), refund('r1', 10_000)], [], { file: { status, closeReason: 'client_cancelled' } }));
+      assert.deepEqual([r.rows.length, r.undefinedFee.map((u) => [u.code, u.received])], [0, [['ARCH-1', 50_000]]], status);
+    }
+    const invoiced = only(book(null, [{ ...pay('i1', 80_000), type: 'invoice' }, pay('p1', 100_000)]));
+    assert.deepEqual([invoiced.agreedFee, invoiced.due, invoiced.status], [80_000, 20_000, 'review'], 'an old file whose only fee is its invoice');
+  });
+
+  test('Z-12 سجل تالف داخل النسخة يوقف التقرير برسالة واضحة، دون مجموع بلا معنى ودون بيانات', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dues-bad-'));
+    try {
+      const good = () => book(40_000, [pay('p1', 100_000, '2026-02-01', { notes: client.name })], [cut(100_000, 40_000)]);
+      const broken: Record<string, (d: any) => void> = {
+        'null movement': (d) => d.transactions.push(null),
+        'null file': (d) => d.files.push(null),
+        'text amount': (d) => (d.transactions[0].amountMinor = '100000'),
+        'text fee': (d) => (d.files[0].fee_total = '40000'),
+        'null fund entry': (d) => d.fundEntries.push(null),
+        'addendum without a date': (d) => delete d.addenda[0].date,
+      };
+      for (const [name, spoil] of Object.entries(broken)) {
+        const data = good();
+        spoil(data);
+        const file = path.join(dir, 'b.json');
+        fs.writeFileSync(file, JSON.stringify({ data }));
+        const r = run(file);
+        assert.equal(r.code, 1, name);
+        assert.match(r.printed, /^توقف: .+\n$/, `${name}: ${r.printed}`);
+        assert.ok(!r.printed.includes(client.name), name);
+        assert.ok(!fs.existsSync(path.join(dir, 'b')), name);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('Z-13 أداة التحقق تعيد الحساب من النسخة بطريقة مستقلة، وتكشف أي فرق', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dues-verify-'));
+    const verify = (...args: string[]) => {
+      const r = spawnSync(process.execPath, ['scripts/verify-client-dues.mjs', ...args], { encoding: 'utf-8' });
+      return { code: r.status, printed: r.stdout + r.stderr };
+    };
+    try {
+      const wrong = pay('p1', 100_000, '2026-02-01', { notes: 'سطر; فيه "فاصلة"\nوسطر ثان' });
+      const given = refund('r1', 20_000);
+      const data = book(40_000, [wrong, cancel('x1', wrong), pay('p2', 90_000, '2026-02-01', { correctedFromTransactionId: 'p1' }), given, cancel('x2', given), refund('r2', 5_000)], [cut(100_000, 40_000)]);
+      data.files.push({ ...data.files[0], id: 'f2', code: 'ARCH-2', fee_total: null, status: 'closed', closeReason: 'client_cancelled' }, { ...data.files[0], id: 'f3', code: 'ARCH-3' });
+      data.transactions.push(pay('q1', 7_000, '2026-02-01', { fileId: 'f2' }), pay('q2', 40_000, '2026-02-01', { fileId: 'f3' }));
+      const backup = path.join(dir, 'b.json');
+      const out = path.join(dir, 'out');
+      fs.writeFileSync(backup, JSON.stringify({ data }));
+      assert.equal(run(backup, out).code, 0);
+      const same = verify(backup, out);
+      assert.equal(same.code, 0, same.printed);
+      assert.match(same.printed, /45,000/);
+
+      const change = (name: string, from: string | RegExp, to: string) => {
+        const file = path.join(out, name);
+        const before = fs.readFileSync(file, 'utf-8');
+        const after = before.replace(from, to);
+        assert.notEqual(after, before, name);
+        fs.writeFileSync(file, after);
+        const r = verify(backup, out);
+        fs.writeFileSync(file, before);
+        assert.equal(r.code, 1, `${name}: ${from}`);
+        assert.ok(!r.printed.includes(client.name) && !r.printed.includes(client.phone), r.printed);
+        return r.printed;
+      };
+      assert.match(change('client-dues.csv', ';45000;', ';46000;'), /ARCH-1/);
+      change('client-dues.csv', /\r\nARCH-1;[^]*/, '');
+      change('client-dues-movements.csv', ';90000;90000;', ';90000;80000;');
+      change('client-dues-movements.csv', /\r\nARCH-1;[^\r]*;r2(?=\r|$)/, '');
+      change('client-dues.html', /45,000/g, '44,000');
+      assert.match(change('client-dues.html', /ARCH-2/g, 'X'), /ARCH-2/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

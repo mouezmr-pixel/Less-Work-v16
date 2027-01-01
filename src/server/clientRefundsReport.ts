@@ -86,6 +86,8 @@ const TYPE: Record<TransactionRecord['type'], string> = {
   payment: 'دفعة', refund: 'إرجاع للزبون', reversal: 'قيد إلغاء', write_off: 'شطب دين', invoice: 'فاتورة',
 };
 const day = (s: string | undefined) => (s || '').slice(0, 10);
+/** By the hour when both are known, else by the day. */
+const isAfter = (a: string, b: string) => (a.length > 10 && b.length > 10 ? a > b : day(a) > day(b));
 const sumOf = (list: { due: number }[]): Sum => ({ due: list.reduce((a, r) => a + r.due, 0), count: list.length });
 
 /** A file that is not a whole backup must stop the report: read as "nothing is owed", it would be believed. */
@@ -93,6 +95,12 @@ export function assertBackupData(data: any): asserts data is Data {
   const missing = ['files', 'clients', 'transactions', 'addenda', 'fundEntries'].filter((k) => !Array.isArray(data?.[k]));
   if (missing.length) throw new Error(`هذا ليس نسخة احتياطية كاملة. ينقصه: ${missing.join('، ')}`);
   if (data.files.length === 0) throw new Error('النسخة لا تحوي أي ملف.');
+  // Text instead of a number would be glued, not added
+  const broken =
+    data.files.filter((f: any) => !f?.id || (f.fee_total != null && typeof f.fee_total !== 'number')).length +
+    data.transactions.filter((t: any) => !t?.id || typeof t.amountMinor !== 'number').length +
+    data.addenda.filter((a: any) => typeof a?.date !== 'string').length;
+  if (broken) throw new Error(`في النسخة ${broken} سجل غير سليم (مبلغ أو تاريخ أو معرّف)، فلم يُحسب شيء.`);
 }
 
 const isValidEntry = (t: TransactionRecord) => Number.isInteger(t.amountMinor) && t.amountMinor > 0 && /^\d{4}-\d{2}-\d{2}/.test(t.date || '');
@@ -165,6 +173,11 @@ function doubtsOf(file: FileItem, txs: TransactionRecord[], changes: Addendum[],
   const reversals = txs.filter((t) => t.type === 'reversal');
   const cancelled = new Set(reversals.map((t) => t.reversalOfTransactionId));
   const live = txs.filter((t) => t.type !== 'reversal' && !cancelled.has(t.id));
+  const lastCut = cuts.at(-1);
+  if (lastCut && live.some((t) => t.type === 'payment' && isAfter(t.recordedAt || t.accountingDate || t.date, lastCut.date))) {
+    doubts.push(`دفعة سُجلت بعد آخر خفض للأتعاب (${day(lastCut.date)}) رغم وجود فائض: قد تكون خطأ في التسجيل.`);
+  }
+  if (txs.some((t) => t.clientId && t.clientId !== file.clientId)) doubts.push('حركة مسجلة باسم زبون آخر: تأكد لمن يُرجع المال.');
   const ids = new Set(txs.map((t) => t.id));
   if (cancelled.size < reversals.length) doubts.push('حركة أُلغيت أكثر من مرة (حُسب إلغاء واحد).');
   if (reversals.some((t) => !ids.has(t.reversalOfTransactionId || ''))) doubts.push('قيد إلغاء يشير إلى حركة غير موجودة في الملف.');
@@ -213,7 +226,8 @@ export function buildClientDuesReport(data: Data): ClientDuesReport {
       }
     }
 
-    const isUndefined = balance.settlementStatus === 'undefined_fee';
+    // Not `settlementStatus`: on a cancelled file it reads "settled" even when nobody knows what the fee was
+    const isUndefined = balance.amountDue === null && balance.totalPaid > 0;
     if (!isUndefined && balance.overpaidAmount <= 0) continue;
     // An addendum never sets the office fee of a workshop file, whatever older versions wrote on it
     const changes = (file.kind === 'workshop' ? [] : data.addenda || [])
@@ -227,7 +241,8 @@ export function buildClientDuesReport(data: Data): ClientDuesReport {
 
     const ledger = ledgerOf(txs);
     const checks = doubtsOf(file, txs, changes, balance.totalPaid, clients.has(file.clientId));
-    if (ledger.reduce((a, l) => a + l.amount, 0) - balance.agreedFee !== balance.overpaidAmount) checks.push('مجموع الحركات لا يعطي المبلغ المستحق.');
+    const agreedFee = balance.amountDue ?? 0;
+    if (ledger.reduce((a, l) => a + l.amount, 0) - agreedFee !== balance.overpaidAmount) checks.push('مجموع الحركات لا يعطي المبلغ المستحق.');
     const cut = changes.filter((a) => a.newFeeTotal < a.previousFeeTotal).at(-1);
     const lastPayment = ledger.filter((l) => l.amount > 0).at(-1)?.date || '';
     rows.push({
@@ -240,7 +255,7 @@ export function buildClientDuesReport(data: Data): ClientDuesReport {
         file.officeAccountEnabled === false ? 'حساب المكتب معطّل' : '',
       ].filter(Boolean).join('، '),
       status: checks.length ? 'review' : 'confirmed',
-      agreedFee: balance.agreedFee,
+      agreedFee,
       received: balance.totalPaid + balance.refundedAmount,
       refunded: balance.refundedAmount,
       due: balance.overpaidAmount,

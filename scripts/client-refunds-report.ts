@@ -33,7 +33,12 @@ try {
   stop((err as Error).message);
 }
 
-const report = buildClientDuesReport(data);
+let report: ReturnType<typeof buildClientDuesReport>;
+try {
+  report = buildClientDuesReport(data);
+} catch {
+  stop('سجل غير سليم في النسخة، فلم يُحسب شيء.');
+}
 const meta = {
   source: path.basename(input),
   dataDate: String(snap.exportedAt ?? snap._updatedAt ?? fs.statSync(input).mtime.toISOString()).slice(0, 10),

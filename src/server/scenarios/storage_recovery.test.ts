@@ -548,6 +548,10 @@ describe('P. النسخة الكاملة خارج الخادم: تصدير ثم 
     assert.equal(pasted.code, 1);
     assert.ok(!pasted.printed.includes(TOKEN.slice(0, 12)), pasted.printed);
 
+    const login = await against((_q, r) => r.end(), (url) => [url.replace('://', '://admin:MyPass123@'), TOKEN, dir]);
+    assert.equal(login.code, 1);
+    assert.ok(!login.printed.includes('MyPass123'), login.printed);
+
     const plain = await against((_q, r) => r.end(), () => ['http://office.example', TOKEN, dir]);
     assert.equal(plain.code, 1);
     assert.match(plain.printed, /https/);

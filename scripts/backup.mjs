@@ -20,6 +20,7 @@ async function main() {
   const site = new URL(url);
   // The token opens everything: never sent in clear, nor passed on to an address the site points to
   if (site.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(site.hostname)) throw new Error('the address must start with https://');
+  if (site.username || site.password) throw new Error('the address must not hold a user name or a password');
   const res = await fetch(`${url.replace(/\/$/, '')}/api/backup-export`, { headers: { 'x-backup-token': token }, redirect: 'manual' });
   if (res.status >= 300 && res.status < 400) throw new Error('the site redirects elsewhere: use its final address');
   if (res.status === 404) throw new Error('HTTP 404 (wrong token, or BACKUP_TOKEN is not set on the server)');
