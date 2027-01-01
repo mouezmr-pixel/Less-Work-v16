@@ -661,6 +661,29 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                     {isFr ? 'Aucune créance en attente.' : 'لا توجد مستحقات دراسات معلّقة.'}
                   </p>
                 )}
+                {overview.claims.pendingQuoteFiles.length > 0 && (
+                  <div className="pt-2 border-t border-[var(--line)] text-xs text-[var(--mute)] space-y-1">
+                    <p className="flex items-center justify-between gap-2">
+                      <span>
+                        {isFr ? 'Devis en attente d’acceptation (hors total)' : 'مقايسات لم تُقبل بعد (خارج المجموع)'}
+                      </span>
+                      <bdi dir="ltr" className="tabular-nums shrink-0">{fmt(overview.claims.pendingQuotesTotal)}</bdi>
+                    </p>
+                    {overview.claims.pendingQuoteFiles.slice(0, 4).map((item) => (
+                      <button
+                        key={item.fileId}
+                        type="button"
+                        onClick={() => onOpenFileDetail(item.fileId)}
+                        className="w-full flex items-center justify-between gap-2 py-2 px-2 rounded-lg hover:bg-[var(--surface-2)] text-start"
+                      >
+                        <span className="truncate">
+                          <span className="font-mono">{item.fileCode}</span> · {item.clientName}
+                        </span>
+                        <bdi dir="ltr" className="tabular-nums shrink-0">{fmt(item.remainingBalance)}</bdi>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </Card>
 
               {/* Bucket B: Deferred Workshop Fees */}

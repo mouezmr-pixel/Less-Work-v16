@@ -171,6 +171,7 @@ describe('A. رحلات الاستعمال الكاملة', () => {
 
   test('A-12 تاريخ استحقاق الدفعة: تنبيه قبل 3 أيام وعند التأخر', async () => {
     const f = await office();
+    await ok('PATCH', `/api/files/${f.id}`, { quoteStatus: 'accepted' });
     await ok('PATCH', `/api/files/${f.id}/payment-schedule`, { paymentDueDate: dayOffset(2) });
     const alert = async () =>
       (await ok('GET', '/api/dashboard/overview')).paymentDueAlerts.find((a: any) => a.fileId === f.id)?.dueStatus;

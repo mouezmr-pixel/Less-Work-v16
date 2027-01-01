@@ -1003,6 +1003,9 @@ export interface TreasuryOverview {
     activeStudyReceivables: number;
     activeStudyCount: number;
     activeStudyFiles: TreasuryReceivableItem[];
+    /** Quotes the client has not accepted yet: for information, not included in any total above or below. */
+    pendingQuotesTotal: number;
+    pendingQuoteFiles: TreasuryReceivableItem[];
     deferredWorkshopFees: number;
     deferredWorkshopCoveredByCash: number;
     deferredWorkshopCount: number;

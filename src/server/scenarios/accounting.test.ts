@@ -240,6 +240,39 @@ describe('B. المنطق المحاسبي', () => {
     assert.equal(await profit(f.id), undefined);
   });
 
+  test('B-36 مقايسة غير مقبولة ليست من المستحقات حتى يقبلها الزبون أو يدفع', async () => {
+    const claims = async () => (await treasury()).claims;
+    const due = async () => (await ok('GET', '/api/dashboard/overview')).totalDueMinor;
+    const before = await claims();
+    const dueBefore = await due();
+    const f = await office();
+    await ok('PATCH', `/api/files/${f.id}/payment-schedule`, { paymentDueDate: dayOffset(-1) });
+
+    const draft = await claims();
+    assert.equal(draft.activeStudyReceivables, before.activeStudyReceivables);
+    assert.equal(draft.totalCollectibleClaims, before.totalCollectibleClaims);
+    assert.equal(draft.pendingQuotesTotal, before.pendingQuotesTotal + 100_000, 'تظهر منفصلة حتى لا تُنسى');
+    assert.equal(await due(), dueBefore);
+    const alerts = async () => (await ok('GET', '/api/dashboard/overview')).paymentDueAlerts.some((a: any) => a.fileId === f.id);
+    assert.equal(await alerts(), false, 'لا مطالبة بسداد مقايسة لم تُقبل');
+
+    await ok('PATCH', `/api/files/${f.id}`, { quoteStatus: 'accepted' });
+    const accepted = await claims();
+    assert.equal(accepted.activeStudyReceivables, before.activeStudyReceivables + 100_000);
+    assert.equal(accepted.pendingQuotesTotal, before.pendingQuotesTotal);
+    assert.equal(await due(), dueBefore + 100_000);
+    assert.equal(await alerts(), true);
+  });
+
+  test('B-37 دفعة على مقايسة لم يُضغط فيها على القبول: الباقي يدخل في المستحقات', async () => {
+    const before = (await treasury()).claims;
+    const f = await office();
+    await pay(f.id, 30_000);
+    const after = (await treasury()).claims;
+    assert.equal(after.activeStudyReceivables, before.activeStudyReceivables + 70_000);
+    assert.equal(after.pendingQuotesTotal, before.pendingQuotesTotal);
+  });
+
   test('B-26 الملف المتنازع عليه: تفاصيل أتعاب الورشة تساوي المجموع', async () => {
     const f = await workshop();
     await deposit(f.id, 500_000);

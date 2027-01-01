@@ -3,7 +3,7 @@ import { Plus, MagnifyingGlass, CheckCircle, CaretLeft, WarningCircle, WhatsappL
 import { User, Settings } from '../types/index.ts';
 import { getAlgeriaTodayIso } from '../utils/money.ts';
 import { buildPaymentWhatsAppUrl } from '../utils/paymentReminders.ts';
-import { isOfficeAccountEnabled } from '../utils/rules.ts';
+import { isOfficeAccountEnabled, isUnagreedQuote } from '../utils/rules.ts';
 import { api } from '../services/api.ts';
 import { useToast } from './ui/Toast.tsx';
 import { useLanguage } from '../contexts/LanguageContext.tsx';
@@ -91,7 +91,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         .map((f) => {
           const isLate = Boolean(f.dueDate && f.dueDate < today && f.status !== 'delivered');
           const hasBlockedTask = blockedFileIds.has(f.id);
-          const hasRemaining = (f.balance?.remainingBalance ?? 0) > 0;
+          // Same definition as the total due above the list
+          const hasRemaining =
+            isOfficeAccountEnabled(f) &&
+            (f.balance?.remainingBalance ?? 0) > 0 &&
+            !isUnagreedQuote(f, f.balance?.totalPaid);
           return {
             ...f,
             isLate,

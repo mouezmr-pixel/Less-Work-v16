@@ -251,6 +251,14 @@ export function isRejectedQuote(file?: { quoteStatus?: string } | null, totalPai
   return file?.quoteStatus === 'rejected' && totalPaid <= 0;
 }
 
+/**
+ * A quote the client has not accepted (still a draft, or refused) and never paid anything on: nothing is owed yet.
+ * A payment counts as agreement, so its remaining balance is a claim even if nobody pressed "accept".
+ */
+export function isUnagreedQuote(file?: { quoteStatus?: string } | null, totalPaid = 0): boolean {
+  return (file?.quoteStatus === 'draft' || file?.quoteStatus === 'rejected') && totalPaid <= 0;
+}
+
 export function applyCancelledFileBalance(
   file: { status?: string; closeReason?: string } | null | undefined,
   balance: BalanceSummary

@@ -8,7 +8,7 @@ import { getOfficeDirectCostCategoryLabel } from '../../utils/pm.ts';
 import { calculateTaxBreakdown } from '../../utils/money.ts';
 import { formatFollowUpPlainArabic } from '../../utils/services.ts';
 import { getPaymentDueStatus, buildPaymentWhatsAppUrl } from '../../utils/paymentReminders.ts';
-import { getEffectiveCoveredAreaM2, getEffectiveLandAreaM2, isCancelledFile } from '../../utils/rules.ts';
+import { getEffectiveCoveredAreaM2, getEffectiveLandAreaM2, isCancelledFile, isUnagreedQuote } from '../../utils/rules.ts';
 import { api } from '../../services/api.ts';
 import { useToast } from '../ui/Toast.tsx';
 import { Tag } from '../ui/Tag.tsx';
@@ -95,6 +95,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
   const isWorkshop = file.kind === 'workshop';
   const isCancelled = isCancelledFile(file);
   const effectiveRemaining = isCancelled ? 0 : balance.remainingBalance;
+  const isUnagreed = isUnagreedQuote(file, balance.totalPaid);
   const showOfficeStudyCardStrip =
     !isWorkshop || Boolean(file.officeAccountEnabled && file.fee_total !== null && file.fee_total !== undefined && file.fee_total > 0);
 
@@ -393,6 +394,8 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                     <Tag variant="ok" withCheck>
                       {isFr ? 'Soldé' : 'مسوى'}
                     </Tag>
+                  ) : isUnagreed ? (
+                    <Tag variant="neutral">{isFr ? 'Devis non accepté' : 'مقايسة غير مقبولة'}</Tag>
                   ) : (
                     <Tag variant="warn">{isFr ? 'Exigible' : 'مستحق'}</Tag>
                   )}
@@ -417,6 +420,10 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                       : isFr
                       ? 'Dossier soldé intégralement'
                       : 'الملف مسوى مالياً بالكامل'
+                    : isUnagreed
+                    ? isFr
+                      ? 'Non dû avant l’acceptation du devis'
+                      : 'لا يُستحق قبل قبول المقايسة'
                     : isFr
                     ? 'Dû par le maître d’ouvrage'
                     : 'مستحق الدفع من الزبون'}
@@ -533,6 +540,14 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
               </span>
             )}
           </div>
+
+          {isUnagreed && (
+            <p className="text-xs text-[var(--mute)]">
+              {isFr
+                ? 'Devis non accepté : ce montant n’est pas compté dans les créances et aucune alerte d’échéance n’est affichée avant l’acceptation.'
+                : 'المقايسة غير مقبولة بعد: لا يدخل هذا المبلغ في المستحقات ولا يظهر تنبيه الموعد قبل قبولها.'}
+            </p>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
             <div className="sm:col-span-3">

@@ -8,7 +8,7 @@ import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { buildWorkshopStorySnapshot } from '../../utils/fund.ts';
 import { buildSituationSnapshot } from '../situations.ts';
 import { sanitizeDocumentForApi } from '../documents.ts';
-import { computePortalWorkflowStep, hasOpenFund, isCancelledFile } from '../../utils/rules.ts';
+import { computePortalWorkflowStep, hasOpenFund, isUnagreedQuote, isCancelledFile } from '../../utils/rules.ts';
 import {
   AuthenticatedRequest,
   sanitizeUser,
@@ -187,7 +187,7 @@ export function registerMeRoutes(app: Express): void {
     const isCancelled = isCancelledFile(file);
     const effectiveRemaining = isCancelled ? 0 : balance.remainingBalance;
     const dueInfo =
-      !isCancelled && file.status !== 'closed' && effectiveRemaining > 0 && file.paymentDueDate
+      !isCancelled && file.status !== 'closed' && effectiveRemaining > 0 && file.paymentDueDate && !isUnagreedQuote(file, balance.totalPaid)
         ? getPaymentDueStatus(effectiveRemaining, file.paymentDueDate)
         : null;
     const exposeDueReminder =

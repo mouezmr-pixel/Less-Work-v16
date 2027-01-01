@@ -15,7 +15,7 @@ import {
 } from '../types/index.ts';
 import { computeFundSummary } from './fund.ts';
 import { computeFileBalance, roundHalfUp, TransactionRecord } from './money.ts';
-import { isCancelledFile, isOfficeAccountEnabled, isProjectFundEnabled, isRejectedQuote } from './rules.ts';
+import { isCancelledFile, isOfficeAccountEnabled, isProjectFundEnabled, isRejectedQuote, isUnagreedQuote } from './rules.ts';
 
 export const OFFICE_EXPENSE_CATEGORIES: OfficeOperatingExpenseCategory[] = [
   'rent',
@@ -292,6 +292,9 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
   let activeStudyReceivables = 0;
   const activeStudyFiles: TreasuryReceivableItem[] = [];
 
+  // Quotes awaiting the client's answer: shown apart, never part of any claim total
+  const pendingQuoteFiles: TreasuryReceivableItem[] = [];
+
   let deferredWorkshopFees = 0;
   let deferredWorkshopCoveredByCash = 0;
   const deferredWorkshopFiles: TreasuryDeferredWorkshopItem[] = [];
@@ -340,8 +343,9 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
     if (isOfficeAccountEnabled(file) && file.status !== 'closed') {
       const bal = computeFileBalance(file.fee_total, fileTxMap.get(file.id) || []);
       if (bal.remainingBalance > 0 && !isRejectedQuote(file, bal.totalPaid)) {
-        activeStudyReceivables += bal.remainingBalance;
-        activeStudyFiles.push({
+        const isPending = isUnagreedQuote(file, bal.totalPaid);
+        if (!isPending) activeStudyReceivables += bal.remainingBalance;
+        (isPending ? pendingQuoteFiles : activeStudyFiles).push({
           fileId: file.id,
           fileCode: file.code,
           fileTitle: file.title,
@@ -378,6 +382,7 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
   }
 
   activeStudyFiles.sort((a, b) => b.remainingBalance - a.remainingBalance);
+  pendingQuoteFiles.sort((a, b) => b.remainingBalance - a.remainingBalance);
   deferredWorkshopFiles.sort((a, b) => b.deferredOfficeFee - a.deferredOfficeFee);
   frozenDisputeFiles.sort((a, b) => b.claimAmount - a.claimAmount);
 
@@ -469,6 +474,8 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
       activeStudyReceivables,
       activeStudyCount: activeStudyFiles.length,
       activeStudyFiles,
+      pendingQuotesTotal: pendingQuoteFiles.reduce((sum, q) => sum + q.remainingBalance, 0),
+      pendingQuoteFiles,
       deferredWorkshopFees,
       deferredWorkshopCoveredByCash,
       deferredWorkshopCount: deferredWorkshopFiles.length,

@@ -2,7 +2,7 @@ import type { Express } from 'express';
 import { Response } from 'express';
 import { db } from '../db.ts';
 import { computeFileBalance, getAlgeriaTodayIso } from '../../utils/money.ts';
-import { isOfficeAccountEnabled, isRejectedQuote } from '../../utils/rules.ts';
+import { isOfficeAccountEnabled, isUnagreedQuote } from '../../utils/rules.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { computeMarketingAnalytics } from '../../utils/marketing.ts';
 import { computeProjectsOverview, computeStaffTeamStats, computeProfitabilityAnalytics } from '../../utils/pm.ts';
@@ -40,7 +40,7 @@ export function registerReportsRoutes(app: Express): void {
         const b = computeFileBalance(file.fee_total, fTxs);
         totalPaid += b.totalPaid;
         // Same definition as the receivables of the treasury
-        if (!isOfficeAccountEnabled(file) || isRejectedQuote(file, b.totalPaid)) continue;
+        if (!isOfficeAccountEnabled(file) || isUnagreedQuote(file, b.totalPaid)) continue;
         totalDue += b.remainingBalance > 0 ? b.remainingBalance : 0;
 
         if (b.remainingBalance > 0 && file.paymentDueDate) {

@@ -7,7 +7,7 @@ import { Client } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { buildWorkshopStorySnapshot } from '../../utils/fund.ts';
 import { sanitizeDocumentForApi } from '../documents.ts';
-import { computePortalWorkflowStep, hasOpenFund, isCancelledFile, isOfficeAccountEnabled } from '../../utils/rules.ts';
+import { computePortalWorkflowStep, hasOpenFund, isUnagreedQuote, isCancelledFile, isOfficeAccountEnabled } from '../../utils/rules.ts';
 import { sendDocumentBinary, recordClientTaskAction } from './shared.ts';
 
 // -------------------------------------------------------------
@@ -131,7 +131,7 @@ export function registerPortalRoutes(app: Express): void {
       const isCancelled = isCancelledFile(file);
       const effectiveRemaining = isCancelled ? 0 : balance.remainingBalance;
       const dueInfo =
-        !isCancelled && file.status !== 'closed' && effectiveRemaining > 0 && file.paymentDueDate
+        !isCancelled && file.status !== 'closed' && effectiveRemaining > 0 && file.paymentDueDate && !isUnagreedQuote(file, balance.totalPaid)
           ? getPaymentDueStatus(effectiveRemaining, file.paymentDueDate)
           : null;
       const exposeDueReminder =
