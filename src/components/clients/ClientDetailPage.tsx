@@ -3,6 +3,7 @@ import { ArrowRight, FolderOpen, Phone, MapPin, PencilSimple, Warning } from '@p
 import { AcquisitionChannel, Client, Property, FileItem, User } from '../../types/index.ts';
 import { api } from '../../services/api.ts';
 import { getAcquisitionChannelLabel } from '../../utils/marketing.ts';
+import { isCancelledFile } from '../../utils/rules.ts';
 import { Panel, PanelHeader, PanelTitle, PanelContent } from '../ui/Panel.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
@@ -313,7 +314,11 @@ export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
                       </span>
                     </div>
                   )}
-                  <StatusBadge status={file.status} />
+                  {isCancelledFile(file) ? (
+                    <Tag variant="bad">{lang === 'fr' ? 'Annulé' : 'ملغى'}</Tag>
+                  ) : (
+                    <StatusBadge status={file.status} />
+                  )}
                 </div>
               </button>
             ))}

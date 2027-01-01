@@ -88,6 +88,23 @@ before(async () => {
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
   } as any);
+  data.files.push({
+    id: 'f-p1-office',
+    code: 'P1-002',
+    clientId: 'c-p1',
+    propertyId: 'p-p1',
+    title: 'ملف دراسة لاختبار التكرار',
+    kind: 'office',
+    officeAccountEnabled: true,
+    status: 'in_progress',
+    pricingMode: 'fixed',
+    fee_total: 1234567,
+    fee_ht: 1234567,
+    permitTracking: { steps: [] },
+    qualityChecklist: [],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  } as any);
 });
 
 after(async () => {
@@ -347,9 +364,9 @@ describe('T1.5 idempotency and confirmed writes for money', () => {
       method: 'POST',
       token: tokens.finance,
       headers: key ? { 'Idempotency-Key': key } : undefined,
-      body: { fileId: 'f-p1', amount, date: '2026-12-10' },
+      body: { fileId: 'f-p1-office', amount, date: '2026-12-10' },
     });
-  const txCount = () => db.get().transactions.filter((t) => t.fileId === 'f-p1').length;
+  const txCount = () => db.get().transactions.filter((t) => t.fileId === 'f-p1-office').length;
 
   test('same Idempotency-Key twice creates exactly one payment', async () => {
     const before = txCount();

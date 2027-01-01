@@ -143,6 +143,8 @@ export function registerFundRoutes(app: Express): void {
       const data = db.get();
       const file = data.files.find((f) => f.id === req.params.id);
       if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
+      const locked = lockedFileError(file);
+      if (locked) return res.status(400).json({ error: locked });
 
       const idem = readIdempotencyKey(req);
       if (idem.invalid) return res.status(400).json({ error: 'Idempotency-Key غير صالح' });

@@ -22,7 +22,7 @@ import { WorkshopPortalStoryCard } from '../portal/WorkshopPortalStoryCard.tsx';
 import { useToast } from '../ui/Toast.tsx';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
 import { localizeSystemText } from '../../utils/localizeSystemText.ts';
-import { normalizePermitStatus } from '../../utils/rules.ts';
+import { isCancelledFile, normalizePermitStatus } from '../../utils/rules.ts';
 
 interface Props {
   data: ClientFileDetailData;
@@ -62,6 +62,9 @@ export const ClientMeFileDetail: React.FC<Props> = ({ data, onRefresh, onBack })
   };
 
   const getStatusBadge = (status: FileStatus) => {
+    if ((data.file as any).isCancelled || isCancelledFile(data.file)) {
+      return <Tag variant="bad">{isFr ? 'Annulé' : 'ملغى'}</Tag>;
+    }
     switch (status) {
       case 'disputed':
         return <Tag variant="bad">{t.badges.disputed}</Tag>;

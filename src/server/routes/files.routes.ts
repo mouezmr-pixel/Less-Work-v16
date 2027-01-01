@@ -130,6 +130,22 @@ function applyAddendum(file: FileItem, addendum: Addendum): void {
   file.updatedAt = new Date().toISOString();
 }
 
+function writeOffConflictError(
+  fileId: string,
+  newFeeTotal: number | null | undefined,
+  transactions: import('../../utils/money.ts').TransactionRecord[]
+): string | null {
+  if (newFeeTotal === null || newFeeTotal === undefined) return null;
+  const b = computeFileBalance(
+    newFeeTotal,
+    transactions.filter((t) => t.fileId === fileId)
+  );
+  if (b.writtenOffAmount > 0 && b.totalPaid + b.writtenOffAmount > newFeeTotal) {
+    return 'لا يمكن تخفيض الأتعاب لأن مجموع المدفوع والمشطوب يتجاوز الأتعاب الجديدة. يرجى عكس قيد الشطب أولاً.';
+  }
+  return null;
+}
+
 export function registerFilesRoutes(app: Express): void {
   // Architects only reach files assigned to them (applies to /api/files/:id and every sub-route)
   app.use('/api/files/:id', authMiddleware, fileScopeGuard);
@@ -240,7 +256,9 @@ export function registerFilesRoutes(app: Express): void {
 
     let resolvedClientId = clientId;
     if (!resolvedClientId) {
-      if (!clientName || !clientPhone) {
+      const cleanClientName = typeof clientName === 'string' ? clientName.trim() : '';
+      const cleanClientPhone = typeof clientPhone === 'string' ? clientPhone.trim() : '';
+      if (!cleanClientName || !cleanClientPhone) {
         return res.status(400).json({ error: 'اسم الزبون ورقم هاتفه مطلوبان لإنشاء ملف جديد' });
       }
       const rawToken = `token_${crypto.randomBytes(32).toString('hex')}`;
@@ -252,8 +270,8 @@ export function registerFilesRoutes(app: Express): void {
       });
       const newClient: Client = {
         id: `cli-${crypto.randomUUID()}`,
-        name: clientName.trim(),
-        phone: clientPhone.trim(),
+        name: (clientName as string).trim(),
+        phone: (clientPhone as string).trim(),
         acquisitionChannel: acq.channel || (acq.referrerTag ? 'referral' : undefined),
         acquisitionPlatform: acq.platform,
         referrerTag: acq.referrerTag,
@@ -281,13 +299,14 @@ export function registerFilesRoutes(app: Express): void {
     const numArea = numCoveredArea > 0 ? numCoveredArea : numLandArea;
 
     if (!resolvedPropId) {
-      if (!propertyAddress || (numLandArea <= 0 && numArea <= 0)) {
+      const cleanPropAddr = typeof propertyAddress === 'string' ? propertyAddress.trim() : '';
+      if (!cleanPropAddr || (numLandArea <= 0 && numArea <= 0)) {
         return res.status(400).json({ error: 'عنوان العقار والمساحة بالمتر المربع مطلوبان' });
       }
       const newProp: Property = {
         id: `prop-${crypto.randomUUID()}`,
         clientId: resolvedClientId,
-        address: propertyAddress.trim(),
+        address: cleanPropAddr,
         wilaya: propertyWilaya ? String(propertyWilaya).trim() : '',
         area_m2: numLandArea > 0 ? numLandArea : numArea,
         createdAt: new Date().toISOString(),
@@ -320,14 +339,54 @@ export function registerFilesRoutes(app: Express): void {
     }
 
     // Pricing calculation - only for office files
-    const numPricePerM2 = Number(price_per_m2) || 0;
+    const effectivePricingMode: 'per_m2' | 'fixed' =
+      req.body.pricingMode === 'fixed' || req.body.pricingMode === 'per_m2'
+        ? req.body.pricingMode
+        : serviceSnapshot?.pricingMethod === 'fixed'
+          ? 'fixed'
+          : 'per_m2';
+
+    const parsePositiveNumber = (raw: unknown): number | null => {
+      if (raw === undefined || raw === null || raw === '' || typeof raw === 'boolean') return null;
+      const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw.trim()) : NaN;
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+
+    let numPricePerM2 = 0;
+    let numFixedFee = 0;
+    if (!isWorkshop) {
+      if (effectivePricingMode === 'fixed') {
+        const rawFixed =
+          fixedFee !== undefined
+            ? fixedFee
+            : req.body.fee_total !== undefined
+              ? req.body.fee_total
+              : serviceSnapshot?.value;
+        const parsedFixed = parsePositiveNumber(rawFixed);
+        if (parsedFixed === null) {
+          return res.status(400).json({ error: 'الأتعاب الجزافية يجب أن تكون رقماً موجباً أكبر من الصفر' });
+        }
+        numFixedFee = parsedFixed;
+      } else {
+        const rawPerM2 = price_per_m2 !== undefined ? price_per_m2 : serviceSnapshot?.value;
+        const parsedPerM2 = parsePositiveNumber(rawPerM2);
+        if (parsedPerM2 === null) {
+          return res.status(400).json({ error: 'السعر للمتر المربع يجب أن يكون رقماً موجباً أكبر من الصفر' });
+        }
+        numPricePerM2 = parsedPerM2;
+      }
+    }
+
     const grossFeeHT: number | null = isWorkshop
       ? null
-      : calculateFeeTotal(numArea, pricingMode === 'fixed' ? Number(fixedFee) || 0 : numPricePerM2, pricingMode);
+      : calculateFeeTotal(numArea, effectivePricingMode === 'fixed' ? numFixedFee : numPricePerM2, effectivePricingMode);
 
     const rawDiscountType = req.body.discountType;
     const discountType: 'none' | 'amount' | 'percent' =
       rawDiscountType === 'amount' || rawDiscountType === 'percent' ? rawDiscountType : 'none';
+    if (discountType !== 'none' && req.user!.role !== 'manager' && req.user!.role !== 'finance') {
+      return res.status(403).json({ error: 'منح التخفيض مقتصر على مسير المكتب والمالية' });
+    }
     const rawDiscountValue = req.body.discountValue !== undefined ? Number(req.body.discountValue) : 0;
     if (!isWorkshop && discountType !== 'none') {
       if (isNaN(rawDiscountValue) || rawDiscountValue < 0) {
@@ -499,12 +558,12 @@ export function registerFilesRoutes(app: Express): void {
       serviceType: serviceType || (kind === 'office' ? 'building_permit' : 'carpentry'),
       study_source: study_source || 'our_office',
       originOfficeFileId: kind === 'workshop' ? originOfficeFileId : undefined,
-      pricingMode: effectivePricingMethod,
+      pricingMode: isWorkshop ? effectivePricingMethod : effectivePricingMode,
       area_m2: numArea,
       landAreaM2: numLandArea > 0 ? numLandArea : undefined,
       coveredAreaM2: numCoveredArea > 0 ? numCoveredArea : undefined,
       architecturalBrief: architecturalBrief || undefined,
-      price_per_m2: isWorkshop ? undefined : pricingMode === 'fixed' ? 0 : numPricePerM2,
+      price_per_m2: isWorkshop ? undefined : effectivePricingMode === 'fixed' ? 0 : numPricePerM2,
       fee_ht: isWorkshop ? null : taxCalc.amountHT,
       grossAmountHt: isWorkshop ? null : grossFeeHT,
       discountType: isWorkshop ? undefined : discountRes?.discountType,
@@ -1268,6 +1327,18 @@ export function registerFilesRoutes(app: Express): void {
         requiresAddendum: true,
       });
     }
+    if (hasTaxChange) {
+      const fTxs = data.transactions.filter((t) => t.fileId === file.id);
+      const revIds = new Set(
+        fTxs.filter((t) => t.type === 'reversal' && t.reversalOfTransactionId).map((t) => t.reversalOfTransactionId!)
+      );
+      const hasRecordedPayment = fTxs.some(
+        (t) => t.type === 'payment' && !t.reversalOfTransactionId && !revIds.has(t.id)
+      );
+      if (hasRecordedPayment) {
+        return res.status(400).json({ error: 'لا يمكن تغيير إعدادات الضريبة بعد تسجيل دفعة على الملف' });
+      }
+    }
 
     const hasDiscountChange =
       discountType !== undefined || discountValue !== undefined || discountReason !== undefined;
@@ -1302,6 +1373,8 @@ export function registerFilesRoutes(app: Express): void {
         taxRate: file.taxRate ?? data.settings.defaultTaxRate ?? 19,
         taxLabel: file.taxLabel || data.settings.taxLabel || 'TVA',
       });
+      const woConflict = writeOffConflictError(file.id, taxRes.amountTTC, data.transactions);
+      if (woConflict) return res.status(400).json({ error: woConflict });
       file.grossAmountHt = dRes.grossAmountHt;
       file.discountType = dRes.discountType;
       file.discountValue = dRes.discountValue;
@@ -1338,19 +1411,33 @@ export function registerFilesRoutes(app: Express): void {
         file.price_per_m2 = undefined;
         file.fee_total = null;
       } else {
+        const fixed = (modeChanged ? pricingMode : file.pricingMode) === 'fixed';
+        const previewFile = {
+          ...file,
+          area_m2: newArea,
+          coveredAreaM2: coveredAreaM2 !== undefined ? newArea : file.coveredAreaM2,
+          pricingMode: modeChanged ? pricingMode : file.pricingMode,
+          price_per_m2:
+            price_per_m2 !== undefined ? Number(price_per_m2) : modeChanged && fixed ? 0 : (file.price_per_m2 ?? 0),
+          taxEnabled: taxEnabled !== undefined ? Boolean(taxEnabled) : Boolean(file.taxEnabled),
+          taxRate:
+            (taxEnabled !== undefined ? Boolean(taxEnabled) : Boolean(file.taxEnabled))
+              ? taxRate !== undefined
+                ? Number(taxRate)
+                : (file.taxRate || data.settings.defaultTaxRate || 19)
+              : 0,
+        };
+        const previewFee = computeOfficeFee(previewFile, { fixedFee: fixed ? incomingFixedFee : undefined });
+        const woConflict = writeOffConflictError(file.id, previewFee.tax.amountTTC, data.transactions);
+        if (woConflict) return res.status(400).json({ error: woConflict });
+
         if (modeChanged) file.pricingMode = pricingMode;
-        const fixed = file.pricingMode === 'fixed';
-        file.price_per_m2 =
-          price_per_m2 !== undefined ? Number(price_per_m2) : modeChanged && fixed ? 0 : (file.price_per_m2 ?? 0);
-        file.taxEnabled = taxEnabled !== undefined ? Boolean(taxEnabled) : Boolean(file.taxEnabled);
-        file.taxRate = file.taxEnabled
-          ? taxRate !== undefined
-            ? Number(taxRate)
-            : (file.taxRate || data.settings.defaultTaxRate || 19)
-          : 0;
+        file.price_per_m2 = previewFile.price_per_m2;
+        file.taxEnabled = previewFile.taxEnabled;
+        file.taxRate = previewFile.taxRate;
         file.taxLabel =
           (taxLabel !== undefined ? String(taxLabel).trim() : file.taxLabel) || data.settings.taxLabel || 'TVA';
-        applyOfficeFee(file, computeOfficeFee(file, { fixedFee: fixed ? incomingFixedFee : undefined }));
+        applyOfficeFee(file, previewFee);
       }
 
       db.logAudit(
@@ -1386,6 +1473,8 @@ export function registerFilesRoutes(app: Express): void {
           taxRate: nextTaxRate,
           taxLabel: nextTaxLabel,
         });
+        const woConflict = writeOffConflictError(file.id, taxRes.amountTTC, data.transactions);
+        if (woConflict) return res.status(400).json({ error: woConflict });
         file.fee_ht = taxRes.amountHT;
         file.taxEnabled = taxRes.taxEnabled;
         file.taxRate = taxRes.taxRate;
@@ -2083,6 +2172,11 @@ export function registerFilesRoutes(app: Express): void {
           : computeOfficeFee(file, { area_m2: targetArea, price_per_m2: targetPrice, fixedFee: newFixedFee }).tax
               .amountTTC;
 
+    if (file.kind !== 'workshop' && !isBudgetChange && !isMethodChange) {
+      const woConflict = writeOffConflictError(file.id, newFee, data.transactions);
+      if (woConflict) return res.status(400).json({ error: woConflict });
+    }
+
     // Preserve originalServiceSnapshot if not already preserved
     if (!file.originalServiceSnapshot && file.serviceSnapshot) {
       file.originalServiceSnapshot = { ...file.serviceSnapshot };
@@ -2173,6 +2267,10 @@ export function registerFilesRoutes(app: Express): void {
           return res.status(409).json({
             error: 'تغيّر الملف بعد إنشاء هذا الملحق. ارفضه وأنشئ ملحقاً جديداً على القيم الحالية.',
           });
+        }
+        if (file.kind !== 'workshop' && addendum.type === 'fee_change') {
+          const woConflict = writeOffConflictError(file.id, addendum.newFeeTotal, data.transactions);
+          if (woConflict) return res.status(400).json({ error: woConflict });
         }
       }
 
