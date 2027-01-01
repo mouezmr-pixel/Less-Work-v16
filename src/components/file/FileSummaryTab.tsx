@@ -65,6 +65,9 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
   const [isPricingEditOpen, setIsPricingEditOpen] = useState(false);
   const [editPricingArea, setEditPricingArea] = useState('');
   const [editPricingPrice, setEditPricingPrice] = useState('');
+  const [editDiscountType, setEditDiscountType] = useState<'none' | 'amount' | 'percent'>('none');
+  const [editDiscountValue, setEditDiscountValue] = useState('');
+  const [editDiscountReason, setEditDiscountReason] = useState('');
   const [editPricingReason, setEditPricingReason] = useState('');
   const [isSavingPricing, setIsSavingPricing] = useState(false);
 
@@ -390,6 +393,9 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
   const openPricingEdit = () => {
     setEditPricingArea(String(getEffectiveCoveredAreaM2(file) || ''));
     setEditPricingPrice(String(file.pricingMode === 'fixed' ? fixedGrossFee(file) : (file.price_per_m2 ?? '')));
+    setEditDiscountType(file.discountType || 'none');
+    setEditDiscountValue(file.discountValue ? String(file.discountValue) : '');
+    setEditDiscountReason(file.discountReason || '');
     setEditPricingReason('');
     setIsPricingEditOpen(true);
   };
@@ -420,6 +426,9 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
       await api.updateFile(file.id, {
         coveredAreaM2: area,
         ...(isFixed ? { fixedFee: price } : { price_per_m2: price }),
+        discountType: editDiscountType,
+        discountValue: editDiscountType === 'none' ? 0 : Number(editDiscountValue) || 0,
+        discountReason: editDiscountReason.trim() || undefined,
         editReason: editPricingReason.trim(),
       } as any);
       toast.success(isFr ? 'Tarification mise à jour.' : 'تم تحديث التسعير.');
@@ -1066,6 +1075,45 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
             />
             <MoneyInputHint amountDzd={editPricingPrice} />
           </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label={isFr ? 'Remise commerciale' : 'التخفيض التجاري'} htmlFor="edit-pricing-discount-type">
+              <Select
+                id="edit-pricing-discount-type"
+                value={editDiscountType}
+                onChange={(e) => setEditDiscountType(e.target.value as 'none' | 'amount' | 'percent')}
+              >
+                <option value="none">{isFr ? 'Aucune remise' : 'بدون تخفيض'}</option>
+                <option value="percent">{isFr ? 'Pourcentage (%)' : 'نسبة مئوية (%)'}</option>
+                <option value="amount">{isFr ? 'Montant fixe (DA)' : 'مبلغ ثابت (دج)'}</option>
+              </Select>
+            </Field>
+            {editDiscountType !== 'none' && (
+              <Field
+                label={editDiscountType === 'percent' ? (isFr ? 'Taux (%)' : 'النسبة (%)') : (isFr ? 'Montant (DA)' : 'المبلغ (دج)')}
+                htmlFor="edit-pricing-discount-val"
+              >
+                <Input
+                  id="edit-pricing-discount-val"
+                  type="number"
+                  min="0"
+                  max={editDiscountType === 'percent' ? '100' : undefined}
+                  step="any"
+                  value={editDiscountValue}
+                  onChange={(e) => setEditDiscountValue(e.target.value)}
+                />
+              </Field>
+            )}
+          </div>
+          {editDiscountType !== 'none' && (
+            <Field label={isFr ? 'Motif de la remise' : 'سبب التخفيض'} htmlFor="edit-pricing-discount-reason">
+              <Input
+                id="edit-pricing-discount-reason"
+                type="text"
+                value={editDiscountReason}
+                onChange={(e) => setEditDiscountReason(e.target.value)}
+              />
+            </Field>
+          )}
           <Field label={isFr ? 'Motif de la correction (obligatoire)' : 'سبب التصحيح (إلزامي)'} htmlFor="edit-pricing-reason" required>
             <Input
               id="edit-pricing-reason"

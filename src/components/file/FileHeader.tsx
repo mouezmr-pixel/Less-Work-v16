@@ -242,16 +242,7 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
       );
     }
 
-    return (
-      <Button
-        variant="primary"
-        size="sm"
-        onClick={openQuickEdit}
-        icon={<PencilSimple className="w-4 h-4" weight="regular" />}
-      >
-        {t.fileDetail.changeStatusLabel}
-      </Button>
-    );
+    return null;
   };
 
   const nextStepText = file.nextStep || '—';
@@ -367,12 +358,6 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
                   label: t.fileDetail.quotePrintBtn,
                   icon: <Printer className="w-4 h-4 text-[var(--mute)]" weight="regular" />,
                   onClick: () => onOpenPrintQuote(file.id),
-                },
-                {
-                  label: t.fileDetail.changeStatusLabel,
-                  icon: <PencilSimple className="w-4 h-4 text-[var(--mute)]" weight="regular" />,
-                  hidden: isViewer || file.status === 'closed' || file.status === 'disputed',
-                  onClick: openQuickEdit,
                 },
                 {
                   label: lang === 'fr' ? 'Modifier l’étape suivante' : 'تعديل الخطوة التالية',
@@ -653,14 +638,16 @@ export const FileHeader: React.FC<FileHeaderProps> = ({
       </div>
 
       {/* 2. Single Authoritative "Next Step" Strip */}
-      <div className="bg-[var(--brand-soft)] border border-[var(--info-line)] rounded-xl px-4 py-2.5 flex items-start sm:items-center justify-between gap-3 text-start">
+      <div className="bg-[var(--brand-soft)] border border-[var(--info-line)] rounded-xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-start">
         <div className="flex items-start sm:items-center gap-2.5 min-w-0">
           <Compass className="w-4 h-4 mt-0.5 sm:mt-0 text-[var(--brand-text)] shrink-0" weight="regular" aria-hidden="true" />
-          <span className="text-xs font-bold text-[var(--brand-soft-ink)] shrink-0">{t.dashboard.nextStepLabel}</span>
-          <span className="text-xs font-semibold text-[var(--ink)] leading-snug sm:truncate">{nextStepText}</span>
+          <div className="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="text-xs font-bold text-[var(--brand-soft-ink)] shrink-0">{t.dashboard.nextStepLabel}</span>
+            <span className="text-xs font-semibold text-[var(--ink)] leading-snug sm:truncate">{nextStepText}</span>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center justify-end gap-3 shrink-0">
           {file.dueDate && (
             <span className="text-xs text-[var(--mute)] hidden sm:inline">
               {t.dashboard.dueLabel} <DateText value={file.dueDate} />

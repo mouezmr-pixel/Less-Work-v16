@@ -332,6 +332,12 @@ export function registerFilesRoutes(app: Express): void {
       } else if (effectivePricingMethod !== 'percentage' && effectivePricingMethod !== 'monthly') {
         return res.status(400).json({ error: 'خدمات ورشة الإنجاز تقبل فقط طريقة النسبة المئوية أو الأتعاب الشهرية' });
       }
+      if (effectivePricingMethod === 'percentage' && serviceSnapshot?.value !== undefined) {
+        const pct = Number(serviceSnapshot.value);
+        if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+          return res.status(400).json({ error: 'نسبة أتعاب المتابعة يجب أن تكون بين 0 و 100%' });
+        }
+      }
     } else {
       if (effectivePricingMethod !== 'per_m2' && effectivePricingMethod !== 'fixed') {
         return res.status(400).json({ error: 'خدمات مكتب الدراسات تقبل فقط التسعير حسب المتر أو السعر الجزافي' });
@@ -407,7 +413,10 @@ export function registerFilesRoutes(app: Express): void {
 
     const taxEnabled = Boolean(req.body.taxEnabled);
     const rawTaxRate = req.body.taxRate !== undefined ? Number(req.body.taxRate) : (data.settings.defaultTaxRate ?? 19);
-    const taxRate = taxEnabled && !isNaN(rawTaxRate) ? Math.max(0, Math.min(100, rawTaxRate)) : 0;
+    if (taxEnabled && req.body.taxRate !== undefined && (!Number.isFinite(rawTaxRate) || rawTaxRate < 0 || rawTaxRate > 100)) {
+      return res.status(400).json({ error: 'نسبة الضريبة يجب أن تكون بين 0 و 100%' });
+    }
+    const taxRate = taxEnabled && !isNaN(rawTaxRate) ? rawTaxRate : 0;
     const taxLabel = (req.body.taxLabel ? String(req.body.taxLabel).trim() : data.settings.taxLabel) || 'TVA';
 
     const taxCalc = isWorkshop
@@ -534,8 +543,12 @@ export function registerFilesRoutes(app: Express): void {
     }
 
     if (resolvedSnapshot && kind === 'workshop') {
+      resolvedSnapshot = { ...resolvedSnapshot };
       resolvedSnapshot.startDate = resolvedSnapshot.startDate || fileStartDate;
       resolvedSnapshot.endDate = resolvedSnapshot.endDate || fileEndDate;
+      if (resolvedSnapshot.pricingMethod === 'percentage' && !resolvedSnapshot.percentageBasis) {
+        resolvedSnapshot.percentageBasis = 'actual_expenses';
+      }
       if (resolvedSnapshot.pricingMethod === 'monthly' && resolvedSnapshot.monthlyAmount === undefined) {
         resolvedSnapshot.monthlyAmount = resolvedSnapshot.value;
       }
@@ -1148,6 +1161,11 @@ export function registerFilesRoutes(app: Express): void {
                 error: 'تخفيض وتسوية الأتعاب التعاقدية عند الإلغاء مقتصر حصرياً على مسير المكتب',
               });
             }
+            if (balance.writtenOffAmount > 0) {
+              return res.status(400).json({
+                error: 'لا يمكن تسوية الأتعاب عند الإلغاء لوجود مبلغ مشطوب. يرجى عكس قيد الشطب أولاً.',
+              });
+            }
             const previousFee = file.fee_total ?? 0;
             const settledFee = balance.totalPaid;
             const vatRate = file.taxEnabled ? Number(file.taxRate ?? 19) : 0;
@@ -1342,6 +1360,18 @@ export function registerFilesRoutes(app: Express): void {
 
     const hasDiscountChange =
       discountType !== undefined || discountValue !== undefined || discountReason !== undefined;
+
+    if (
+      file.quoteStatus === 'accepted' &&
+      file.kind !== 'workshop' &&
+      ((discountType !== undefined && discountType !== (file.discountType || 'none')) ||
+        (discountValue !== undefined && Number(discountValue) !== Number(file.discountValue ?? 0)))
+    ) {
+      return res.status(400).json({
+        error: 'لا يمكن تعديل التخفيض مباشرة بعد قبول الزبون للمقايسة. يجب إنشاء ملحق تعديلي (Avenant).',
+        requiresAddendum: true,
+      });
+    }
 
     if (file.quoteStatus !== 'accepted' && hasDiscountChange && file.kind !== 'workshop') {
       const currentGross =

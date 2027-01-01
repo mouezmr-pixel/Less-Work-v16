@@ -21,12 +21,15 @@ import {
 const hasActiveRefund = (txs: { id: string; fileId: string; type: string; reversalOfTransactionId?: string }[], fileId: string) =>
   txs.some((t) => t.fileId === fileId && t.type === 'refund' && !txs.some((r) => r.reversalOfTransactionId === t.id));
 
-/** Returns today's date for empty input, the trimmed value if it is a real YYYY-MM-DD date, otherwise null. */
+/** Returns today's date for empty input, the trimmed value if it is a real YYYY-MM-DD date within [2000-01-01, today], otherwise null. */
 function resolveDateInput(raw: unknown): string | null {
   if (raw === undefined || raw === null || raw === '') return getAlgeriaTodayIso();
   if (typeof raw !== 'string') return null;
   const v = raw.trim();
-  return isValidIsoDate(v) ? v : null;
+  if (!isValidIsoDate(v)) return null;
+  const today = getAlgeriaTodayIso();
+  if (v < '2000-01-01' || v > today) return null;
+  return v;
 }
 
 /** Next sequential receipt number for the current year: REC-2026-0001, REC-2026-0002, ... (never reused, even after reversals). */
