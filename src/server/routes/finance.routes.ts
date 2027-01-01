@@ -21,15 +21,20 @@ import {
 const hasActiveRefund = (txs: { id: string; fileId: string; type: string; reversalOfTransactionId?: string }[], fileId: string) =>
   txs.some((t) => t.fileId === fileId && t.type === 'refund' && !txs.some((r) => r.reversalOfTransactionId === t.id));
 
-/** Returns today's date for empty input, the trimmed value if it is a real YYYY-MM-DD date within [2000-01-01, today], otherwise null. */
-function resolveDateInput(raw: unknown): string | null {
-  if (raw === undefined || raw === null || raw === '') return getAlgeriaTodayIso();
-  if (typeof raw !== 'string') return null;
+/** Validates an optional ISO date input and returns either `{ date }` or `{ error }`. */
+function validateDateInput(raw: unknown): { date?: string; error?: string } {
+  if (raw === undefined || raw === null || raw === '') return { date: getAlgeriaTodayIso() };
+  if (typeof raw !== 'string') return { error: 'تاريخ الحركة غير صالح (YYYY-MM-DD)' };
   const v = raw.trim();
-  if (!isValidIsoDate(v)) return null;
+  if (!isValidIsoDate(v)) return { error: 'تاريخ الحركة غير صالح (YYYY-MM-DD)' };
   const today = getAlgeriaTodayIso();
-  if (v < '2000-01-01' || v > today) return null;
-  return v;
+  if (v > today) return { error: 'لا يمكن أن يكون التاريخ في المستقبل' };
+  if (v < '2000-01-01') return { error: 'تاريخ الحركة غير صالح (YYYY-MM-DD)' };
+  return { date: v };
+}
+
+function resolveDateInput(raw: unknown): string | null {
+  return validateDateInput(raw).date ?? null;
 }
 
 /** Next sequential receipt number for the current year: REC-2026-0001, REC-2026-0002, ... (never reused, even after reversals). */
@@ -114,10 +119,11 @@ async function recordFileTransaction(req: AuthenticatedRequest, res: Response, o
       remainingBalance: balanceBefore.remainingBalance,
     });
   }
-  const txDate = resolveDateInput(date);
-  if (!txDate) {
-    return res.status(400).json({ error: 'تاريخ الحركة غير صالح (YYYY-MM-DD)' });
+  const txDateCheck = validateDateInput(date);
+  if (!txDateCheck.date) {
+    return res.status(400).json({ error: txDateCheck.error || 'تاريخ الحركة غير صالح (YYYY-MM-DD)' });
   }
+  const txDate = txDateCheck.date;
   const earlyDue = nextPaymentDueDate !== undefined ? nextPaymentDueDate : paymentDueDate;
   if (earlyDue && !isValidIsoDate(typeof earlyDue === 'string' ? earlyDue.trim() : earlyDue)) {
     return res.status(400).json({ error: 'تاريخ الاستحقاق غير صالح (YYYY-MM-DD)' });

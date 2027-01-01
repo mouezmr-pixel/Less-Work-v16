@@ -674,7 +674,9 @@ describe('Review follow-up', () => {
 
   test('Medium (b): payment rejects future dates (2030) and very old dates (1900)', async () => {
     const f = await office();
-    assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 10_000, date: '2030-01-01' })).status, 400);
+    const futureRes = await api('POST', `/api/files/${f.id}/payments`, { amount: 10_000, date: '2030-01-01' });
+    assert.equal(futureRes.status, 400);
+    assert.equal(futureRes.body.error, 'لا يمكن أن يكون التاريخ في المستقبل');
     assert.equal((await api('POST', `/api/files/${f.id}/payments`, { amount: 10_000, date: '1900-01-01' })).status, 400);
   });
 
@@ -794,5 +796,57 @@ describe('Review follow-up', () => {
       to: '2026-06-30',
     });
     assert.equal(juneOv.inflows.collectedStudyGross, 0);
+  });
+
+  test('Credit purchase with quantity × unitPrice works for add, partial settlement, and correction', async () => {
+    const w = await workshop();
+    await deposit(w.id, 500_000);
+
+    // 1. Add credit purchase with 100 * 900 = 90,000 agreed, 0 paid today
+    const buy0 = await expense(w.id, 0, {
+      workerId,
+      quantity: 100,
+      unitPrice: 900,
+      isCreditPurchase: true,
+      agreedTotalAmount: 90_000,
+    });
+    assert.equal(buy0.status, 201);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 90_000);
+
+    // 2. Add credit purchase with 100 * 900 = 90,000 agreed, 20,000 paid today
+    const buy20 = await expense(w.id, 20_000, {
+      workerId,
+      quantity: 100,
+      unitPrice: 900,
+      isCreditPurchase: true,
+      agreedTotalAmount: 90_000,
+    });
+    assert.equal(buy20.status, 201);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 160_000);
+
+    // 3. Mismatched qty * unitPrice vs agreedTotalAmount is rejected
+    const badBuy = await expense(w.id, 20_000, {
+      workerId,
+      quantity: 100,
+      unitPrice: 500,
+      isCreditPurchase: true,
+      agreedTotalAmount: 90_000,
+    });
+    assert.equal(badBuy.status, 400);
+
+    // 4. Partial settlement of buy20
+    const settle = await expense(w.id, 30_000, {
+      settlementOfEntryId: buy20.body.id,
+    });
+    assert.equal(settle.status, 201);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 130_000);
+
+    // 5. Correct buy20 paid amount with qty * unitPrice still matching agreedTotalAmount
+    const corr = await correct(w.id, buy20.body.id, 25_000, {
+      quantity: 100,
+      unitPrice: 900,
+    });
+    assert.equal(corr.status, 201);
+    assert.equal((await summary(w.id)).totalRemainingPayables, 125_000);
   });
 });

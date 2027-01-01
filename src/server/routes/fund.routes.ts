@@ -394,6 +394,13 @@ export function registerFundRoutes(app: Express): void {
           ? Number(rawUnitPrice)
           : undefined;
 
+      const isCreditPurchase = Boolean(rawIsCredit);
+      const agreedTotalAmount = isCreditPurchase ? toMinorUnits(rawAgreedTotal) : undefined;
+      const settlementOfEntryId =
+        typeof rawSettlementOfId === 'string' && rawSettlementOfId.trim()
+          ? rawSettlementOfId.trim()
+          : undefined;
+
       const hasExplicitAmount =
         (req.body.amountMinor !== undefined && req.body.amountMinor !== '') ||
         (req.body.amount !== undefined && req.body.amount !== '');
@@ -406,19 +413,17 @@ export function registerFundRoutes(app: Express): void {
               ? parsedQty * parsedUnitPrice
               : 0;
       const amountMinor = toMinorUnits(rawAmountInput);
-      if (hasExplicitAmount && parsedQty !== undefined && parsedUnitPrice !== undefined) {
+      const targetTotalMinor = isCreditPurchase ? agreedTotalAmount : amountMinor;
+      if (
+        parsedQty !== undefined &&
+        parsedUnitPrice !== undefined &&
+        (isCreditPurchase ? agreedTotalAmount !== undefined : hasExplicitAmount)
+      ) {
         const expectedMinor = toMinorUnits(parsedQty * parsedUnitPrice);
-        if (Math.abs(expectedMinor - amountMinor) > 1) {
+        if (Math.abs(expectedMinor - (targetTotalMinor ?? 0)) > 1) {
           return res.status(400).json({ error: 'المبلغ الإجمالي لا يطابق الكمية × سعر الوحدة' });
         }
       }
-
-      const isCreditPurchase = Boolean(rawIsCredit);
-      const agreedTotalAmount = isCreditPurchase ? toMinorUnits(rawAgreedTotal) : undefined;
-      const settlementOfEntryId =
-        typeof rawSettlementOfId === 'string' && rawSettlementOfId.trim()
-          ? rawSettlementOfId.trim()
-          : undefined;
 
       const fileEntries = resolveFundEntries((data.fundEntries || []).filter((e) => e.fileId === file.id));
 
@@ -749,9 +754,14 @@ export function registerFundRoutes(app: Express): void {
               ? parsedQty * parsedUnitPrice
               : 0;
       const newAmountMinor = toMinorUnits(rawAmountInput);
-      if (hasExplicitAmount && parsedQty !== undefined && parsedUnitPrice !== undefined) {
+      const targetTotalMinor = meaning.isCreditPurchase ? meaning.agreedTotalAmount : newAmountMinor;
+      if (
+        parsedQty !== undefined &&
+        parsedUnitPrice !== undefined &&
+        (meaning.isCreditPurchase ? meaning.agreedTotalAmount !== undefined : hasExplicitAmount)
+      ) {
         const expectedMinor = toMinorUnits(parsedQty * parsedUnitPrice);
-        if (Math.abs(expectedMinor - newAmountMinor) > 1) {
+        if (Math.abs(expectedMinor - (targetTotalMinor ?? 0)) > 1) {
           return res.status(400).json({ error: 'المبلغ الإجمالي لا يطابق الكمية × سعر الوحدة' });
         }
       }
