@@ -199,7 +199,10 @@ export function registerServicesRoutes(app: Express): void {
       if (defaultQualityChecklist !== undefined) {
         service.defaultQualityChecklist = sanitizeTemplateList(defaultQualityChecklist);
       }
-      if (active !== undefined) service.active = Boolean(active);
+      if (active !== undefined) {
+        service.active = Boolean(active);
+        if (service.active) service.archivedAt = undefined; // reactivating brings it back from the archive
+      }
 
       db.save();
 

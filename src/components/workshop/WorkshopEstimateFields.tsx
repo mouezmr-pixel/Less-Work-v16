@@ -17,6 +17,8 @@ export interface WorkshopEstimateFieldsProps {
   feePercent: string;
   onFeePercentChange: (val: string) => void;
   required?: boolean;
+  /** 'readonly' for roles that may not change the fee; 'hidden' for monthly files, which have no rate. */
+  feeField?: 'editable' | 'readonly' | 'hidden';
 }
 
 export const WorkshopEstimateFields: React.FC<WorkshopEstimateFieldsProps> = ({
@@ -32,6 +34,7 @@ export const WorkshopEstimateFields: React.FC<WorkshopEstimateFieldsProps> = ({
   feePercent,
   onFeePercentChange,
   required = false,
+  feeField = 'editable',
 }) => {
   const { t, lang } = useLanguage();
   const isFr = lang === 'fr';
@@ -155,6 +158,7 @@ export const WorkshopEstimateFields: React.FC<WorkshopEstimateFieldsProps> = ({
         </div>
       )}
 
+      {feeField !== 'hidden' && (
       <div className="space-y-2">
         <Field
           label={isFr ? 'Taux d’honoraires de suivi (%)' : 'نسبة أتعاب المتابعة (%)'}
@@ -168,6 +172,7 @@ export const WorkshopEstimateFields: React.FC<WorkshopEstimateFieldsProps> = ({
             max="100"
             step="any"
             required={required}
+            disabled={feeField === 'readonly'}
             value={feePercent}
             onChange={(e) => onFeePercentChange(e.target.value)}
             className="font-mono font-bold"
@@ -180,6 +185,7 @@ export const WorkshopEstimateFields: React.FC<WorkshopEstimateFieldsProps> = ({
             : 'تُحتسب نسبة المتابعة تلقائياً على مصاريف الأشغال الفعلية المنفّذة في الورشة فقط، مع إمكانية تسجيل اقتطاعات المكتب الفعلية بشكل مستقل.'}
         </p>
       </div>
+      )}
 
       {/* Live Total Preview Box */}
       <div className="rounded-xl border border-[var(--brand-text)]/30 bg-[var(--brand-soft)]/45 p-3.5 space-y-2 text-xs">
@@ -201,6 +207,8 @@ export const WorkshopEstimateFields: React.FC<WorkshopEstimateFieldsProps> = ({
             )}
           </div>
         </div>
+        {feeField !== 'hidden' && (
+        <>
         <div className="flex items-center justify-between gap-2">
           <span className="text-[var(--ink-2)] font-medium">
             {isFr ? `2. Honoraires de suivi (${pctNum}%)` : `2. أتعاب المتابعة المتوقعة (${pctNum}%)`}
@@ -217,6 +225,8 @@ export const WorkshopEstimateFields: React.FC<WorkshopEstimateFieldsProps> = ({
             <bdi dir="ltr">{formatNumber(totalEstimatedRequired)}</bdi> {unitLabel}
           </span>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

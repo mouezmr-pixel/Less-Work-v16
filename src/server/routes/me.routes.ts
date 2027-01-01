@@ -6,8 +6,9 @@ import { computeProjectProgress } from '../../utils/progress.ts';
 import { Client } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { buildWorkshopStorySnapshot } from '../../utils/fund.ts';
+import { buildSituationSnapshot } from '../situations.ts';
 import { sanitizeDocumentForApi } from '../documents.ts';
-import { computePortalWorkflowStep, isCancelledFile } from '../../utils/rules.ts';
+import { computePortalWorkflowStep, hasOpenFund, isCancelledFile } from '../../utils/rules.ts';
 import {
   AuthenticatedRequest,
   sanitizeUser,
@@ -197,10 +198,11 @@ export function registerMeRoutes(app: Express): void {
     );
 
     const payments = fileTxs
-      .filter((t) => t.type === 'payment' && !t.reversalOfTransactionId && !reversedTxIds.has(t.id))
+      .filter((t) => (t.type === 'payment' || t.type === 'refund') && !reversedTxIds.has(t.id))
       .map((t) => ({
         id: t.id,
-        amountMinor: t.amountMinor,
+        type: t.type,
+        amountMinor: t.type === 'refund' ? -t.amountMinor : t.amountMinor, // the list adds up to "paid"
         date: t.date,
         notes: t.notes,
       }));
@@ -222,7 +224,7 @@ export function registerMeRoutes(app: Express): void {
           id: d.id,
           number: idx + 1,
           date: d.createdAt.split('T')[0],
-          amountMinor: 0,
+          amountMinor: (d.situationSnapshot ?? buildSituationSnapshot(file, data, d.createdAt.split('T')[0])).followUpFee,
           notes: d.title,
           // Contractor name is omitted by default for clients
           contractorName: undefined,
@@ -257,7 +259,7 @@ export function registerMeRoutes(app: Express): void {
       },
       requiredTasks,
       publishedDocuments,
-      ...(Boolean(file.fundEnabled || file.projectFundEnabled) && file.portalShowWorkshopReport === true
+      ...(hasOpenFund(file) && file.portalShowWorkshopReport === true
         ? {
             workshopStory: buildWorkshopStorySnapshot(
               file,

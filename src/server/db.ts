@@ -331,7 +331,8 @@ export class DatabaseStore {
     const migratedWorkshopCodes: string[] = [];
     if (Array.isArray(this.data.files)) {
       for (const f of this.data.files) {
-        if (f.kind === 'workshop') {
+        // A workshop file whose office account was enabled has a real, agreed office fee: never touch it
+        if (f.kind === 'workshop' && f.officeAccountEnabled !== true) {
           const isPercentageOrMonthly =
             f.pricingMode === 'percentage' ||
             f.pricingMode === 'monthly' ||

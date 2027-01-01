@@ -594,6 +594,7 @@ export interface ClientFileDetailData {
     daysUntilDue?: number;
     payments: {
       id: string;
+      type?: 'payment' | 'refund';
       amountMinor: number;
       date: string;
       notes?: string;

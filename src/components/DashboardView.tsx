@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Plus, MagnifyingGlass, CheckCircle, CaretLeft, WarningCircle, WhatsappLogo, CalendarCheck } from '@phosphor-icons/react';
 import { User, Settings } from '../types/index.ts';
+import { getAlgeriaTodayIso } from '../utils/money.ts';
 import { buildPaymentWhatsAppUrl } from '../utils/paymentReminders.ts';
 import { isOfficeAccountEnabled } from '../utils/rules.ts';
 import { api } from '../services/api.ts';
@@ -81,14 +82,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [activeFilter, setActiveFilter] = useState<FilterKey>('attention');
 
   const attentionFiles = useMemo(() => {
-    const now = Date.now();
+    const today = getAlgeriaTodayIso();
     const blockedFileIds = new Set((overview?.blockedTasks || []).map((task) => task.fileId));
 
     if (files && files.length > 0) {
       return files
         .filter((f) => f.status !== 'closed' && f.status !== 'disputed')
         .map((f) => {
-          const isLate = Boolean(f.dueDate && new Date(f.dueDate).getTime() < now && f.status !== 'delivered');
+          const isLate = Boolean(f.dueDate && f.dueDate < today && f.status !== 'delivered');
           const hasBlockedTask = blockedFileIds.has(f.id);
           const hasRemaining = (f.balance?.remainingBalance ?? 0) > 0;
           return {

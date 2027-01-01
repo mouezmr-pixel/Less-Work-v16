@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { validateFileInput } from '../validateFileInput.ts';
 import { lockedFileError, ownerRefundable } from '../fundGuards.ts';
 import { computeOfficeFee, applyOfficeFee, fixedGrossFee } from '../../utils/officeFee.ts';
-import { followUpAccrualEndDate, getFileSupervisionRatePercent } from '../../utils/fund.ts';
+import { getFileSupervisionRatePercent } from '../../utils/fund.ts';
 import type { Express } from 'express';
 import { Response } from 'express';
 import crypto from 'node:crypto';
@@ -18,25 +18,24 @@ import {
   applyCancelledFileBalance,
 } from '../../utils/rules.ts';
 import { computeProjectProgress } from '../../utils/progress.ts';
+import { getBlobStore } from '../blobstore/index.ts';
+import { buildFollowUpInfo, buildSituationSnapshot } from '../situations.ts';
 import {
   Client,
   Property,
   FileItem,
   Addendum,
   ServiceSnapshot,
-  ServicePricingMethod,
   PercentageBasis,
   CloseReason,
 } from '../../types/index.ts';
 import { computeFundSummary } from '../../utils/fund.ts';
 import {
-  calculateFollowUpFee,
-  calculateWorkshopMonths,
   getPercentageBasisLabel,
   sanitizeTemplateList,
   getServiceTaskTemplates,
 } from '../../utils/services.ts';
-import { formatNumber, formatMoneyLTR } from '../../utils/format.ts';
+import { formatMoneyLTR } from '../../utils/format.ts';
 import { sanitizeDocumentForApi, canUserAccessDocument } from '../documents.ts';
 import {
   AuthenticatedRequest,
@@ -83,6 +82,12 @@ function isAddendumStale(file: FileItem, addendum: Addendum): boolean {
   if (file.kind === 'workshop') return false;
   // The billed fee covers price and discount changes (a price per m² means nothing on a fixed file)
   return addendum.previousFeeTotal !== (file.fee_total ?? 0);
+}
+
+/** What someone who may not see office fees gets back after requesting an addendum. */
+function redactAddendum(addendum: Addendum) {
+  const { previousFeeTotal: _pf, newFeeTotal: _nf, previousPricePerM2: _pp, newPricePerM2: _np, newFixedFee: _ff, ...rest } = addendum;
+  return rest;
 }
 
 /** Applies an approved addendum: used both when the manager creates it and when a pending one is approved. */
@@ -251,6 +256,9 @@ export function registerFilesRoutes(app: Express): void {
       if (!property || !clientId || property.clientId !== clientId) {
         return res.status(400).json({ error: 'العقار المحدد غير موجود أو لا يخص هذا الزبون' });
       }
+    }
+    if (kind === 'workshop' && originOfficeFileId && !data.files.some((f) => f.id === originOfficeFileId)) {
+      return res.status(400).json({ error: 'ملف الدراسة الأصلي المحدد غير موجود' });
     }
     const newRecords: Array<() => void> = [];
 
@@ -683,74 +691,8 @@ export function registerFilesRoutes(app: Express): void {
       Boolean(file.workshopEstimate || file.estimatedBudget || file.contractValue);
 
     if ((file.kind === 'workshop' || hasDualTrackEstimate) && canSeeWorkshopFund) {
-      const snap =
-        file.kind === 'workshop'
-          ? file.serviceSnapshot
-          : {
-              pricingMethod: 'percentage' as ServicePricingMethod,
-              value: file.workshopEstimate?.supervisionFeePercent ?? 15,
-              percentageBasis: file.workshopEstimate?.feeBasis ?? ('actual_expenses' as PercentageBasis),
-            };
-      const method = snap?.pricingMethod === 'monthly' ? 'monthly' : 'percentage';
-      const rate = snap?.value ?? 15;
-      const basis = snap?.percentageBasis || 'actual_expenses';
-      const basisLabel = getPercentageBasisLabel(basis);
-      const monthlyAmt =
-        (snap as any)?.monthlyAmount !== undefined
-          ? (snap as any).monthlyAmount
-          : method === 'monthly'
-            ? snap?.value || 0
-            : 0;
-      const startDate = file.startDate || (snap as any)?.startDate || file.createdAt.split('T')[0];
-      const endDate = file.endDate || (snap as any)?.endDate;
-      const monthCountingMethod = data.settings.monthCountingMethod || 'started_month';
-
-      const fileFundEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
-      const fundSummary = computeFundSummary(fileFundEntries, { file, monthCountingMethod: data.settings.monthCountingMethod });
-      const actualExpenses = fundSummary.constructionExpenses;
-      const contractValue =
-        file.workshopEstimate?.estimatedConstructionCost || file.contractValue || file.estimatedBudget?.result || 0;
-      const ownerFundsReceived = fundSummary.totalDeposits;
-
-      let followUpFee = 0;
-      let displayString = '';
-      let monthsCount = 0;
-
-      if (method === 'monthly') {
-        monthsCount = calculateWorkshopMonths(
-          startDate,
-          followUpAccrualEndDate(file),
-          monthCountingMethod
-        );
-        followUpFee = monthsCount * monthlyAmt;
-        displayString = `${monthsCount} شهر × ${formatNumber(monthlyAmt)} دج`;
-      } else {
-        followUpFee = calculateFollowUpFee(rate, basis, {
-          actualExpenses,
-          contractValue,
-          ownerFundsReceived,
-        });
-        displayString = `${rate}% من ${basisLabel}`;
-      }
-
-      const exceedsBudget = fundSummary.status === 'over' || (actualExpenses > contractValue && contractValue > 0);
-
       workshopFollowUp = {
-        method,
-        rate,
-        basis,
-        basisLabel,
-        monthlyAmount: monthlyAmt,
-        monthsCount,
-        startDate,
-        endDate,
-        displayString,
-        followUpFee,
-        actualExpenses,
-        contractValue,
-        ownerFundsReceived,
-        exceedsBudget,
-        showBudgetExceededAlert: req.user?.role === 'manager' && exceedsBudget,
+        ...buildFollowUpInfo(file, data, req.user?.role),
         fieldProgressPercent: file.fieldProgressPercent ?? 0,
         fieldProgressNote: file.fieldProgressNote,
       };
@@ -795,138 +737,35 @@ export function registerFilesRoutes(app: Express): void {
         (d) => d.fileId === file.id && d.docType === 'situation' && (!isClient || d.isPublishedToClient)
       );
 
-      const snap = file.serviceSnapshot;
-      const method = snap?.pricingMethod === 'monthly' ? 'monthly' : 'percentage';
-      const rate = snap?.value || 15;
-      const basis = snap?.percentageBasis || 'actual_expenses';
-      const basisLabel = getPercentageBasisLabel(basis);
-      const monthlyAmt =
-        snap?.monthlyAmount !== undefined ? snap.monthlyAmount : method === 'monthly' ? snap?.value || 0 : 0;
-      const startDate = file.startDate || snap?.startDate || file.createdAt.split('T')[0];
-      const endDate = file.endDate || snap?.endDate;
-      const monthCountingMethod = data.settings.monthCountingMethod || 'started_month';
-
-      const fileFundEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
-      const fundSummary = computeFundSummary(fileFundEntries, { file, monthCountingMethod: data.settings.monthCountingMethod });
-      const actualExpenses = fundSummary.constructionExpenses;
-      const contractValue = file.contractValue || file.estimatedBudget?.result || 0;
-      const ownerFundsReceived = fundSummary.totalDeposits;
-
-      let currentFollowUpFee = 0;
-      let currentDisplayString = '';
-      let currentMonthsCount = 0;
-
-      if (method === 'monthly') {
-        currentMonthsCount = calculateWorkshopMonths(
-          startDate,
-          followUpAccrualEndDate(file),
-          monthCountingMethod
-        );
-        currentFollowUpFee = currentMonthsCount * monthlyAmt;
-        currentDisplayString = `${currentMonthsCount} شهر × ${formatNumber(monthlyAmt)} دج`;
-      } else {
-        currentFollowUpFee = calculateFollowUpFee(rate, basis, {
-          actualExpenses,
-          contractValue,
-          ownerFundsReceived,
-        });
-        currentDisplayString = `${rate}% من ${basisLabel}`;
-      }
-
-      const exceedsBudget = fundSummary.status === 'over' || (actualExpenses > contractValue && contractValue > 0);
-
-      // Map situations; issued situations are frozen snapshots and must not change when months pass
+      // An issued situation is a frozen snapshot (documents uploaded before snapshots existed get one here)
+      let snapshotAdded = false;
       const situations = situationDocs.map((doc, idx) => {
-        if (doc.situationSnapshot) {
-          const s = doc.situationSnapshot;
-          return {
-            id: doc.id,
-            number: idx + 1,
-            title: doc.title,
-            date: doc.createdAt.split('T')[0],
-            isPublishedToClient: doc.isPublishedToClient,
-            method: s.method,
-            displayString: s.displayString,
-            followUpFee: s.followUpFee,
-            rate: s.rate,
-            percentageBasis: s.percentageBasis,
-            percentageBasisLabel: s.percentageBasisLabel,
-            monthsCount: s.monthsCount,
-            monthlyAmount: s.monthlyAmount,
-          };
+        const date = doc.createdAt.split('T')[0];
+        if (!doc.situationSnapshot) {
+          doc.situationSnapshot = buildSituationSnapshot(file, data, date);
+          snapshotAdded = true;
         }
-
-        // Freeze snapshot at issuance date
-        const situationDate = doc.createdAt.split('T')[0];
-        let sitFee = 0;
-        let sitDisplay = '';
-        let sitMonths = 0;
-
-        if (method === 'monthly') {
-          sitMonths = calculateWorkshopMonths(startDate, situationDate, monthCountingMethod);
-          sitFee = sitMonths * monthlyAmt;
-          sitDisplay = `${sitMonths} شهر × ${formatNumber(monthlyAmt)} دج`;
-        } else {
-          sitFee = currentFollowUpFee;
-          sitDisplay = currentDisplayString;
-        }
-
-        doc.situationSnapshot = {
-          method,
-          displayString: sitDisplay,
-          followUpFee: sitFee,
-          rate: method === 'percentage' ? rate : undefined,
-          percentageBasis: method === 'percentage' ? basis : undefined,
-          percentageBasisLabel: method === 'percentage' ? basisLabel : undefined,
-          monthsCount: method === 'monthly' ? sitMonths : undefined,
-          monthlyAmount: method === 'monthly' ? monthlyAmt : undefined,
-          calculationDate: situationDate,
-        };
-
-        return {
-          id: doc.id,
-          number: idx + 1,
-          title: doc.title,
-          date: situationDate,
-          isPublishedToClient: doc.isPublishedToClient,
-          method,
-          displayString: sitDisplay,
-          followUpFee: sitFee,
-          rate,
-          percentageBasis: basis,
-          percentageBasisLabel: basisLabel,
-          monthsCount: sitMonths,
-          monthlyAmount: monthlyAmt,
-        };
+        const { calculationDate: _date, ...snapshot } = doc.situationSnapshot;
+        return { id: doc.id, number: idx + 1, title: doc.title, date, isPublishedToClient: doc.isPublishedToClient, ...snapshot };
       });
+      if (snapshotAdded) db.save();
 
       res.json({
         situations,
-        followUpInfo: {
-          method,
-          rate,
-          basis,
-          basisLabel,
-          monthlyAmount: monthlyAmt,
-          monthsCount: currentMonthsCount,
-          startDate,
-          endDate,
-          displayString: currentDisplayString,
-          followUpFee: currentFollowUpFee,
-          actualExpenses,
-          contractValue,
-          ownerFundsReceived,
-          exceedsBudget,
-          showBudgetExceededAlert: req.user?.role === 'manager' && exceedsBudget,
-        },
+        followUpInfo: buildFollowUpInfo(file, data, req.user?.role),
       });
     }
   );
 
   app.patch('/api/files/:id', authMiddleware, requireStaffWrite, (req: AuthenticatedRequest, res: Response) => {
     const data = db.get();
-    const file = data.files.find((f) => f.id === req.params.id);
-    if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
+    const live = data.files.find((f) => f.id === req.params.id);
+    if (!live) return res.status(404).json({ error: 'الملف غير موجود' });
+    // All or nothing: the change is prepared on a copy, so a rejected request leaves no trace on the file
+    // or in the audit log. Both are written together at the very end.
+    const file = structuredClone(live);
+    const auditEntries: Parameters<typeof db.logAudit>[] = [];
+    const audit = (...entry: Parameters<typeof db.logAudit>) => void auditEntries.push(entry);
 
     const {
       title,
@@ -979,6 +818,24 @@ export function registerFilesRoutes(app: Express): void {
       if (rawVal !== undefined && rawVal !== null && typeof rawVal !== 'string') {
         return res.status(400).json({ error: `قيمة الحقل ${fieldName} غير صالحة` });
       }
+    }
+
+    for (const [fieldName, rawVal] of [
+      ['area_m2', area_m2],
+      ['coveredAreaM2', coveredAreaM2],
+    ] as const) {
+      if (rawVal !== undefined && !(Number(rawVal) > 0)) {
+        return res.status(400).json({ error: `المساحة يجب أن تكون رقماً موجباً (${fieldName})` });
+      }
+    }
+    if (price_per_m2 !== undefined && price_per_m2 !== null && !(Number(price_per_m2) >= 0)) {
+      return res.status(400).json({ error: 'سعر المتر يجب أن يكون رقماً موجباً' });
+    }
+    if (title !== undefined && !title?.trim()) {
+      return res.status(400).json({ error: 'عنوان الملف مطلوب' });
+    }
+    if (ownerId && ownerId !== file.ownerId && !data.users.some((u) => u.id === ownerId && u.role !== 'client')) {
+      return res.status(400).json({ error: 'المسؤول المحدد غير موجود ضمن موظفي المكتب' });
     }
 
     const userRole = req.user?.role;
@@ -1090,6 +947,9 @@ export function registerFilesRoutes(app: Express): void {
       if (userRole !== 'manager') {
         return res.status(403).json({ error: 'إعادة فتح الملفات المغلقة والمؤرشفة أو المجمدة مقتصرة على مسير المكتب' });
       }
+      if (file.status === 'disputed' && status !== 'closed' && file.disputeRecord) {
+        file.disputeRecord.resolvedAt = new Date().toISOString(); // otherwise monthly fees stay frozen for good
+      }
       if (file.status === 'closed') {
         file.closedAt = undefined;
         file.closedBy = undefined;
@@ -1197,7 +1057,7 @@ export function registerFilesRoutes(app: Express): void {
         file.closedBy = req.user?.displayName || 'المسير';
         file.paymentDueDate = null;
 
-        db.logAudit(
+        audit(
           'file',
           file.id,
           'إلغاء وأرشفة الملف',
@@ -1212,6 +1072,9 @@ export function registerFilesRoutes(app: Express): void {
         const openTasks = data.tasks.filter((t) => t.fileId === file.id && t.status !== 'done').length;
         const check = validateFileCanClose(balance.remainingBalance, file.qualityChecklist, openTasks);
         const reasons = [...check.reasons];
+        if (balance.overpaidAmount > 0) {
+          reasons.push(`للزبون مبلغ زائد لم يُرجع: ${formatMoneyLTR(balance.overpaidAmount)}`);
+        }
 
         if (isProjectFundEnabled(file)) {
           const fileFundEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
@@ -1229,7 +1092,7 @@ export function registerFilesRoutes(app: Express): void {
         }
         if (openFundBalances.length > 0 && !fundAcknowledged) return res.status(400).json(fundBlock());
         if (openFundBalances.length > 0) {
-          db.logAudit('file', file.id, 'إغلاق مع أرصدة صندوق مفتوحة', req.user!.displayName, openFundBalances.join(' · '));
+          audit('file', file.id, 'إغلاق مع أرصدة صندوق مفتوحة', req.user!.displayName, openFundBalances.join(' · '));
         }
         file.closeReason = 'completed';
         file.closeNote = closeNote ? String(closeNote).trim() || undefined : undefined;
@@ -1324,7 +1187,7 @@ export function registerFilesRoutes(app: Express): void {
             : file.contractValue;
       file.contractValue = newBudget;
 
-      db.logAudit(
+      audit(
         'file',
         file.id,
         'تعديل الميزانية التقديرية قبل الاعتماد',
@@ -1416,7 +1279,7 @@ export function registerFilesRoutes(app: Express): void {
       file.tax_amount = taxRes.taxAmount;
       file.fee_total = taxRes.amountTTC;
 
-      db.logAudit(
+      audit(
         'file',
         file.id,
         'تعديل التخفيض التجاري',
@@ -1438,8 +1301,11 @@ export function registerFilesRoutes(app: Express): void {
       if (landAreaM2 !== undefined) file.landAreaM2 = Number(landAreaM2) || 0;
 
       if (file.kind === 'workshop') {
-        file.price_per_m2 = undefined;
-        file.fee_total = null;
+        // The office fee of a dual-track workshop file is agreed separately: the area does not erase it
+        if (!isOfficeAccountEnabled(file)) {
+          file.price_per_m2 = undefined;
+          file.fee_total = null;
+        }
       } else {
         const fixed = (modeChanged ? pricingMode : file.pricingMode) === 'fixed';
         const previewFile = {
@@ -1470,7 +1336,7 @@ export function registerFilesRoutes(app: Express): void {
         applyOfficeFee(file, previewFee);
       }
 
-      db.logAudit(
+      audit(
         'file',
         file.id,
         'تعديل المساحة/السعر قبل الاعتماد',
@@ -1512,7 +1378,7 @@ export function registerFilesRoutes(app: Express): void {
         file.tax_amount = taxRes.taxAmount;
         file.fee_total = taxRes.amountTTC;
 
-        db.logAudit(
+        audit(
           'file',
           file.id,
           'تحديث إعدادات الضريبة (TVA) على المسودة',
@@ -1537,7 +1403,7 @@ export function registerFilesRoutes(app: Express): void {
       const oldStatus = file.status;
       file.status = status;
       if (oldStatus !== status) {
-        db.logAudit(
+        audit(
           'file',
           file.id,
           'تغيير حالة الملف',
@@ -1549,11 +1415,10 @@ export function registerFilesRoutes(app: Express): void {
     if (quoteStatus !== undefined) {
       const oldQuote = file.quoteStatus;
       file.quoteStatus = quoteStatus;
-      if (quoteStatus === 'accepted' && !file.quoteAcceptedAt) {
-        file.quoteAcceptedAt = new Date().toISOString();
-      }
+      if (quoteStatus === 'accepted') file.quoteAcceptedAt = file.quoteAcceptedAt || new Date().toISOString();
+      else file.quoteAcceptedAt = undefined;
       if (oldQuote !== quoteStatus) {
-        db.logAudit(
+        audit(
           'file',
           file.id,
           'تحديث حالة عرض السعر',
@@ -1569,15 +1434,15 @@ export function registerFilesRoutes(app: Express): void {
       file.ownerName = usr?.displayName || ownerName || '';
     }
     if (dueDate !== undefined) file.dueDate = dueDate;
-    if (nextStep !== undefined) file.nextStep = nextStep.trim();
-    if (waitingClientReason !== undefined) file.waitingClientReason = waitingClientReason.trim();
-    if (blockedReason !== undefined) file.blockedReason = blockedReason.trim();
+    if (nextStep !== undefined) file.nextStep = (nextStep ?? '').trim();
+    if (waitingClientReason !== undefined) file.waitingClientReason = (waitingClientReason ?? '').trim();
+    if (blockedReason !== undefined) file.blockedReason = (blockedReason ?? '').trim();
     if (landAreaM2 !== undefined && file.landAreaM2 !== Number(landAreaM2)) {
       file.landAreaM2 = Number(landAreaM2) || 0;
     }
     if (architecturalBrief !== undefined) {
       file.architecturalBrief = architecturalBrief;
-      db.logAudit(
+      audit(
         'file',
         file.id,
         'تحديث المختصر المعماري',
@@ -1613,6 +1478,28 @@ export function registerFilesRoutes(app: Express): void {
         });
       }
 
+      // An account that still holds or is owed money cannot be hidden: it would vanish from the treasury
+      if (!nextFundEnabled && isProjectFundEnabled(file)) {
+        const entries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
+        const x = computeFundSummary(entries, { file, monthCountingMethod: data.settings.monthCountingMethod });
+        const inUse = entries.length > 0 || file.quoteStatus === 'accepted';
+        if (inUse && (x.actualCashInFund !== 0 || (x.totalRemainingPayables || 0) > 0 || x.deferredOfficeFee !== 0)) {
+          return res.status(400).json({
+            error: `لا يمكن تعطيل صندوق الورشة قبل تصفيته (النقد: ${formatMoneyLTR(x.actualCashInFund)} · ديون الموردين: ${formatMoneyLTR(x.totalRemainingPayables || 0)} · أتعاب غير مسحوبة: ${formatMoneyLTR(x.deferredOfficeFee)})`,
+            code: 'FUND_BALANCES_OPEN',
+          });
+        }
+      }
+      if (!nextOfficeEnabled && isOfficeAccountEnabled(file)) {
+        const b = computeFileBalance(file.fee_total, data.transactions.filter((t) => t.fileId === file.id));
+        const inUse = b.totalPaid > 0 || file.quoteStatus === 'accepted';
+        if (inUse && (b.remainingBalance > 0 || b.overpaidAmount > 0)) {
+          return res.status(400).json({
+            error: `لا يمكن تعطيل حساب المكتب قبل تسويته (المتبقي: ${formatMoneyLTR(b.remainingBalance)} · الزائد للزبون: ${formatMoneyLTR(b.overpaidAmount)})`,
+          });
+        }
+      }
+
       if (incomingFundEnabled !== undefined) {
         const oldEnabled = isProjectFundEnabled(file);
         file.fundEnabled = nextFundEnabled;
@@ -1638,7 +1525,7 @@ export function registerFilesRoutes(app: Express): void {
         }
 
         if (oldEnabled !== nextFundEnabled) {
-          db.logAudit(
+          audit(
             'file',
             file.id,
             nextFundEnabled ? 'تفعيل صندوق الورشة' : 'تعطيل صندوق الورشة',
@@ -1667,6 +1554,23 @@ export function registerFilesRoutes(app: Express): void {
               taxRate: file.taxRate ?? data.settings.defaultTaxRate ?? 19,
               taxLabel: file.taxLabel || data.settings.taxLabel || 'TVA',
             });
+            const previousFee = file.fee_total ?? 0;
+            // On a workshop file this setup is the only way to set the office fee (its addenda cover the follow-up)
+            if (file.kind !== 'workshop' && file.quoteStatus === 'accepted' && previousFee > 0) {
+              return res.status(400).json({
+                error: 'لا يمكن تعديل الأتعاب مباشرة بعد قبول الزبون للمقايسة. يجب إنشاء ملحق أتعاب (Avenant).',
+                requiresAddendum: true,
+              });
+            }
+            const woConflict = writeOffConflictError(file.id, taxRes.amountTTC, data.transactions);
+            if (woConflict) return res.status(400).json({ error: woConflict });
+            audit(
+              'file',
+              file.id,
+              'تحديد أتعاب حساب المكتب',
+              req.user.displayName,
+              `الأتعاب: ${formatMoneyLTR(previousFee)} → ${formatMoneyLTR(taxRes.amountTTC)}`
+            );
             file.area_m2 = setupArea;
             file.price_per_m2 = setupMode === 'fixed' ? 0 : setupVal;
             file.pricingMode = setupMode;
@@ -1681,7 +1585,7 @@ export function registerFilesRoutes(app: Express): void {
         }
 
         if (oldOfficeEnabled !== nextOfficeEnabled) {
-          db.logAudit(
+          audit(
             'file',
             file.id,
             nextOfficeEnabled ? 'تفعيل حساب المكتب' : 'تعطيل حساب المكتب',
@@ -1701,7 +1605,7 @@ export function registerFilesRoutes(app: Express): void {
       const nextPortalReport = Boolean(req.body.portalShowWorkshopReport);
       if (Boolean(file.portalShowWorkshopReport) !== nextPortalReport) {
         file.portalShowWorkshopReport = nextPortalReport;
-        db.logAudit(
+        audit(
           'file',
           file.id,
           nextPortalReport ? 'تفعيل مشاركة التقرير المالي للورشة في البوابة' : 'إخفاء التقرير المالي للورشة من البوابة',
@@ -1741,9 +1645,12 @@ export function registerFilesRoutes(app: Express): void {
     }
 
     file.updatedAt = new Date().toISOString();
+    for (const key of Object.keys(live) as (keyof FileItem)[]) if (!(key in file)) delete live[key];
+    Object.assign(live, file);
     db.save();
+    auditEntries.forEach((entry) => db.logAudit(...entry));
 
-    res.json(redactFileForRole(file, req.user?.role));
+    res.json(redactFileForRole(live, req.user?.role));
   });
 
   // Dedicated endpoint for Physical Project Progress (manager, architect, workshop_lead)
@@ -1955,7 +1862,7 @@ export function registerFilesRoutes(app: Express): void {
     '/api/files/:id',
     authMiddleware,
     requireRoles(['manager']),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       const data = db.get();
       const fileIdx = data.files.findIndex((f) => f.id === req.params.id);
       if (fileIdx === -1) return res.status(404).json({ error: 'الملف غير موجود' });
@@ -1974,6 +1881,7 @@ export function registerFilesRoutes(app: Express): void {
         });
       }
 
+      const blobKeys = data.documents.filter((d) => d.fileId === file.id && d.storageKey).map((d) => d.storageKey!);
       data.files.splice(fileIdx, 1);
       data.tasks = data.tasks.filter((t) => t.fileId !== file.id);
       data.documents = data.documents.filter((d) => d.fileId !== file.id);
@@ -1989,6 +1897,7 @@ export function registerFilesRoutes(app: Express): void {
         `حذف نهائي للملف الخاطئ/التجريبي ${file.code} (${file.title})`
       );
       db.save();
+      await Promise.all(blobKeys.map((key) => getBlobStore().delete(key).catch(() => undefined)));
 
       res.json({ success: true, deletedFileId: file.id });
     }
@@ -2023,12 +1932,10 @@ export function registerFilesRoutes(app: Express): void {
         return res.status(400).json({ error: 'الميزانية التقديرية للبناء يجب أن تكون رقماً غير سالب' });
       }
 
-      const resolvedPct =
-        supervisionFeePercent !== undefined
-          ? Number(supervisionFeePercent)
-          : file.kind === 'workshop'
-            ? (file.serviceSnapshot?.value ?? 15)
-            : (file.workshopEstimate?.supervisionFeePercent ?? 15);
+      // A monthly file has no percentage: its snapshot value is an amount of money, never a rate
+      const isMonthly = file.kind === 'workshop' && file.serviceSnapshot?.pricingMethod === 'monthly';
+      const oldPct = getFileSupervisionRatePercent(file);
+      const resolvedPct = isMonthly || supervisionFeePercent === undefined ? oldPct : Number(supervisionFeePercent);
 
       if (isNaN(resolvedPct) || resolvedPct < 0 || resolvedPct > 100) {
         return res.status(400).json({ error: 'نسبة أتعاب المتابعة يجب أن تكون بين 0 و 100%' });
@@ -2044,12 +1951,10 @@ export function registerFilesRoutes(app: Express): void {
       const oldCost =
         file.workshopEstimate?.estimatedConstructionCost ?? file.contractValue ?? file.estimatedBudget?.result ?? 0;
 
-      const isMonthly = file.kind === 'workshop' && file.serviceSnapshot?.pricingMethod === 'monthly';
-      const oldPct = getFileSupervisionRatePercent(file);
       const rateChanged = !isMonthly && resolvedPct !== oldPct;
       const affectsFee = rateChanged || (!isMonthly && resolvedBasis === 'contract_value' && resolvedCost !== oldCost);
       const needsAddendum = affectsFee && file.kind === 'workshop' && file.quoteStatus === 'accepted';
-      if (affectsFee && file.kind === 'workshop' && req.user?.role !== 'manager' && req.user?.role !== 'finance') {
+      if (affectsFee && req.user?.role !== 'manager' && req.user?.role !== 'finance') {
         return res.status(403).json({ error: 'تغيير أتعاب المتابعة مقتصر على مسير المكتب والمالية' });
       }
       if (needsAddendum && req.user?.role !== 'manager') {
@@ -2266,7 +2171,8 @@ export function registerFilesRoutes(app: Express): void {
           : `طلب تعديل الأتعاب من ${formatMoneyLTR(prevFee)} إلى ${formatMoneyLTR(newFee)}. السبب: ${reason}`
     );
 
-    res.status(201).json(addendum);
+    const canSeeFees = req.user?.role === 'manager' || req.user?.role === 'finance';
+    res.status(201).json(canSeeFees ? addendum : redactAddendum(addendum));
   });
 
   app.patch(

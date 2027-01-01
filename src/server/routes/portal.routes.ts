@@ -7,7 +7,7 @@ import { Client } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { buildWorkshopStorySnapshot } from '../../utils/fund.ts';
 import { sanitizeDocumentForApi } from '../documents.ts';
-import { computePortalWorkflowStep, isCancelledFile, isOfficeAccountEnabled } from '../../utils/rules.ts';
+import { computePortalWorkflowStep, hasOpenFund, isCancelledFile, isOfficeAccountEnabled } from '../../utils/rules.ts';
 import { sendDocumentBinary, recordClientTaskAction } from './shared.ts';
 
 // -------------------------------------------------------------
@@ -137,7 +137,7 @@ export function registerPortalRoutes(app: Express): void {
       const exposeDueReminder =
         dueInfo && (dueInfo.status === 'upcoming_3d' || dueInfo.status === 'due_today' || dueInfo.status === 'overdue');
 
-      const hasFundEnabled = Boolean(file.fundEnabled || file.projectFundEnabled);
+      const hasFundEnabled = hasOpenFund(file);
       const fileTasks = data.tasks.filter((t) => t.fileId === file.id);
       const projectProgress = computeProjectProgress(file, fileTasks);
       const workshopStory =

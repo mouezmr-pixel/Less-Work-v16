@@ -502,6 +502,7 @@ export const ClientMeFileDetail: React.FC<Props> = ({ data, onRefresh, onBack })
 
       {/* Financial section */}
       <ClientMeFinancialSection
+        workshopStory={data.workshopStory}
         financial={financial}
         situations={situations}
         serviceSnapshot={file.serviceSnapshot}

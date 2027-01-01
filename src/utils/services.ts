@@ -395,7 +395,7 @@ export function calculateFollowUpFee(
     const start = options.startDate || getAlgeriaTodayIso();
     const end = options.endDate || options.currentDate || getAlgeriaTodayIso();
     const months = calculateWorkshopMonths(start, end, options.monthCountingMethod || 'started_month');
-    return months * monthlyAmt;
+    return roundHalfUp(months * monthlyAmt);
   }
 
   // Percentage calculation
@@ -408,7 +408,7 @@ export function calculateFollowUpFee(
   } else if (basis === 'owner_funds_received') {
     baseAmount = options.ownerFundsReceived || 0;
   }
-  return roundHalfUp(baseAmount * (rate / 100));
+  return roundHalfUp((baseAmount * rate) / 100);
 }
 
 /**

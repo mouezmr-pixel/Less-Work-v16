@@ -348,6 +348,14 @@ describe('Phase 1 Workstreams — Tax, Archive, Dual-Track, Editable Estimate & 
     });
     assert.strictEqual(clientEdit.status, 403);
 
+    // The rate is office money: only manager/finance may change it (same rule as workshop files and PATCH /files/:id)
+    const rateByArchitect = await apiReq('/api/files/fil-legacy/workshop-estimate', {
+      method: 'PATCH',
+      token: tokens['u-arch'],
+      body: { mode: 'manual', estimatedCost: 15000000, supervisionFeePercent: 15 },
+    });
+    assert.strictEqual(rateByArchitect.status, 403);
+
     // Authorized staff updates construction estimate & logs audit entry
     const staffEdit = await apiReq('/api/files/fil-legacy/workshop-estimate', {
       method: 'PATCH',
@@ -355,7 +363,6 @@ describe('Phase 1 Workstreams — Tax, Archive, Dual-Track, Editable Estimate & 
       body: {
         mode: 'manual',
         estimatedCost: 15000000,
-        supervisionFeePercent: 15,
         percentageBasis: 'contract_value',
         reason: 'تعديل ميزانية التشطيبات',
       },
@@ -364,7 +371,7 @@ describe('Phase 1 Workstreams — Tax, Archive, Dual-Track, Editable Estimate & 
     const updatedDual = await staffEdit.json();
     assert.strictEqual(updatedDual.contractValue, 15000000);
     assert.strictEqual(updatedDual.workshopEstimate.estimatedConstructionCost, 15000000);
-    assert.strictEqual(updatedDual.workshopEstimate.supervisionFeePercent, 15);
+    assert.strictEqual(updatedDual.workshopEstimate.supervisionFeePercent, 12);
     assert.strictEqual(updatedDual.workshopEstimate.feeBasis, 'actual_expenses');
     // Original office study fee remains intact (verified in the database: the architect's response must NOT expose it)
     assert.strictEqual(db.get().files.find((f) => f.id === 'fil-legacy')!.fee_total, 200000);

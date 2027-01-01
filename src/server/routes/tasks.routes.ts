@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { Response } from 'express';
 import crypto from 'node:crypto';
 import { db } from '../db.ts';
+import { isValidIsoDate } from '../../utils/money.ts';
 import { Client, Task } from '../../types/index.ts';
 import { normalizeChapterCode } from '../../utils/fund.ts';
 import { AuthenticatedRequest, authMiddleware, requireRoles, requireStaffWrite } from './shared.ts';
@@ -9,6 +10,21 @@ import { getServiceTaskTemplates } from '../../utils/services.ts';
 import { proposeTaskWeights } from '../../utils/taskWeights.ts';
 
 import { taskScopeGuard } from '../access.ts';
+const TASK_STATUSES: Task['status'][] = ['todo', 'in_progress', 'blocked', 'done'];
+
+/** Checks the fields a request actually sent. `null`/'' clears an optional field. Returns the first problem. */
+function taskInputError(body: any, data: { users: { id: string; role: string }[]; workers?: { id: string }[] }): string | null {
+  if (body.title !== undefined && (typeof body.title !== 'string' || !body.title.trim())) return 'عنوان المهمة مطلوب';
+  if (body.status !== undefined && !TASK_STATUSES.includes(body.status)) return 'حالة المهمة غير صالحة';
+  for (const key of ['nextStep', 'blockedReason']) {
+    if (body[key] !== undefined && body[key] !== null && typeof body[key] !== 'string') return `قيمة الحقل ${key} غير صالحة`;
+  }
+  if (body.dueDate && !isValidIsoDate(body.dueDate)) return 'تاريخ المهمة غير صالح (YYYY-MM-DD)';
+  if (body.ownerId && !data.users.some((u) => u.id === body.ownerId && u.role !== 'client')) return 'المكلف بالمهمة غير موجود';
+  if (body.contractorId && !(data.workers || []).some((w) => w.id === body.contractorId)) return 'الحرفي المحدد غير موجود';
+  return null;
+}
+
 export function registerTasksRoutes(app: Express): void {
   app.use('/api/tasks/:id', authMiddleware, taskScopeGuard);
 
@@ -119,7 +135,8 @@ export function registerTasksRoutes(app: Express): void {
       scope,
     } = req.body;
 
-    if (!title) return res.status(400).json({ error: 'عنوان المهمة مطلوب' });
+    const invalid = taskInputError({ ...req.body, title: title ?? '' }, data);
+    if (invalid) return res.status(400).json({ error: invalid });
 
     const owner = data.users.find((u) => u.id === ownerId);
     const validContractor =
@@ -154,7 +171,7 @@ export function registerTasksRoutes(app: Express): void {
       ownerName: owner?.displayName,
       contractorId: validContractor || null,
       chapterCode: chapterCode ? normalizeChapterCode(String(chapterCode)) : null,
-      dueDate,
+      dueDate: dueDate || undefined,
       nextStep: nextStep?.trim(),
       status,
       isBlocked: Boolean(isBlocked),
@@ -200,9 +217,12 @@ export function registerTasksRoutes(app: Express): void {
       scope,
     } = req.body;
 
+    const invalid = taskInputError(req.body, data);
+    if (invalid) return res.status(400).json({ error: invalid });
+
     if (title !== undefined) task.title = title.trim();
     if (ownerId !== undefined) {
-      task.ownerId = ownerId;
+      task.ownerId = ownerId || undefined;
       const u = data.users.find((usr) => usr.id === ownerId);
       task.ownerName = u?.displayName;
     }
@@ -212,8 +232,8 @@ export function registerTasksRoutes(app: Express): void {
     if (chapterCode !== undefined) {
       task.chapterCode = chapterCode ? normalizeChapterCode(String(chapterCode)) : null;
     }
-    if (dueDate !== undefined) task.dueDate = dueDate;
-    if (nextStep !== undefined) task.nextStep = nextStep.trim();
+    if (dueDate !== undefined) task.dueDate = dueDate || undefined;
+    if (nextStep !== undefined) task.nextStep = nextStep?.trim();
     if (status !== undefined) {
       const prevStatus = task.status;
       task.status = status;
@@ -229,7 +249,7 @@ export function registerTasksRoutes(app: Express): void {
       }
     }
     if (isBlocked !== undefined) task.isBlocked = Boolean(isBlocked);
-    if (blockedReason !== undefined) task.blockedReason = blockedReason.trim();
+    if (blockedReason !== undefined) task.blockedReason = blockedReason?.trim();
     if (isWaitingClient !== undefined) task.isWaitingClient = Boolean(isWaitingClient);
     if (isWaitingAuthority !== undefined) task.isWaitingAuthority = Boolean(isWaitingAuthority);
     if (publishedToClient !== undefined) {
@@ -272,8 +292,9 @@ export function registerTasksRoutes(app: Express): void {
     const data = db.get();
     const idx = data.tasks.findIndex((t) => t.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'المهمة غير موجودة' });
-    data.tasks.splice(idx, 1);
+    const [removed] = data.tasks.splice(idx, 1);
     db.save();
+    db.logAudit('file', removed.fileId, 'حذف مهمة', req.user!.displayName, `حذف المهمة: ${removed.title}`);
     res.json({ success: true });
   });
 }

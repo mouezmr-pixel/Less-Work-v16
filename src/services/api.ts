@@ -697,7 +697,11 @@ export const api = {
     });
   },
   async refundClient(fileId: string, amount: number) {
-    return apiRequest(`/api/files/${fileId}/refunds`, { method: 'POST', body: JSON.stringify({ amount }) });
+    return apiRequest(`/api/files/${fileId}/refunds`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({ amount }),
+    });
   },
 
   async correctFilePayment(

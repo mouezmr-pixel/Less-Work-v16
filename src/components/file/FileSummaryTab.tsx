@@ -211,6 +211,10 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
       )
     : null;
 
+  const isMonthlyFollowUp = file.kind === 'workshop' && file.serviceSnapshot?.pricingMethod === 'monthly';
+  const feeField =
+    isMonthlyFollowUp ? 'hidden' : currentUser?.role === 'manager' || currentUser?.role === 'finance' ? 'editable' : 'readonly';
+
   const openEstimateModal = () => {
     setEstMode(file.estimatedBudget?.mode || 'manual');
     setEstCost(
@@ -249,7 +253,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
         estimatedCost: estMode === 'manual' ? Number(estCost) || 0 : undefined,
         builtArea: estMode === 'per_m2' ? Number(estBuiltArea) || 0 : undefined,
         estimatedCostPerM2: estMode === 'per_m2' ? Number(estCostPerM2) || 0 : undefined,
-        supervisionFeePercent: Number(estFeePercent) || 0,
+        supervisionFeePercent: feeField === 'editable' ? Number(estFeePercent) || 0 : undefined,
         percentageBasis: estBasis,
         reason: estReason.trim() || undefined,
       });
@@ -308,7 +312,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
       const manualNum = Math.max(0, Number(initBudgetAmount) || 0);
       const budgetNum =
         initBudgetMode === 'per_m2' ? Math.round(areaNum * cpm2Num) : Math.round(manualNum);
-      const pctNum = Math.max(0, Math.min(100, Number(initFeePercent) || 15));
+      const pctNum = initFeePercent.trim() === '' ? 15 : Math.max(0, Math.min(100, Number(initFeePercent) || 0));
       await api.updateFile(file.id, {
         fundEnabled: true,
         projectFundEnabled: true,
@@ -1268,6 +1272,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
             onManualBudgetChange={setEstCost}
             feePercent={estFeePercent}
             onFeePercentChange={setEstFeePercent}
+            feeField={feeField}
             required
           />
 

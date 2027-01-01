@@ -80,6 +80,18 @@ export function getAlgeriaTodayIso(now: Date = new Date()): string {
 }
 
 /**
+ * Validates the date of a money movement: a real calendar day, not in the future and not before 2000.
+ * An omitted date means today. Returns either `{ date }` or `{ error }`.
+ */
+export function validateMovementDate(raw: unknown): { date?: string; error?: string } {
+  if (raw === undefined || raw === null || raw === '') return { date: getAlgeriaTodayIso() };
+  const v = typeof raw === 'string' ? raw.trim() : raw;
+  if (!isValidIsoDate(v) || v < '2000-01-01') return { error: 'تاريخ الحركة غير صالح (YYYY-MM-DD)' };
+  if (v > getAlgeriaTodayIso()) return { error: 'لا يمكن أن يكون التاريخ في المستقبل' };
+  return { date: v };
+}
+
+/**
  * Returns current 4-digit year in Africa/Algiers timezone.
  */
 export function getAlgeriaCurrentYear(now: Date = new Date()): number {
@@ -211,7 +223,7 @@ export function calculateTaxBreakdown(
   const rawRate = options?.taxRate !== undefined ? Number(options.taxRate) : 19;
   const rate = enabled && !isNaN(rawRate) ? Math.max(0, Math.min(100, rawRate)) : 0;
   const label = options?.taxLabel?.trim() || 'TVA';
-  const taxAmount = enabled ? roundHalfUp(ht * (rate / 100)) : 0;
+  const taxAmount = enabled ? roundHalfUp((ht * rate) / 100) : 0;
   const amountTTC = ht + taxAmount;
   return {
     taxEnabled: enabled,

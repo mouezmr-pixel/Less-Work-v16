@@ -2,21 +2,14 @@ import type { Express, Response } from 'express';
 import crypto from 'node:crypto';
 import { db } from '../db.ts';
 import { OfficeOperatingExpense, OfficeOperatingExpenseCategory, OfficePaymentMethod } from '../../types/index.ts';
-import { isValidIsoDate, toMinorUnits, getAlgeriaTodayIso } from '../../utils/money.ts';
+import { isValidIsoDate, toMinorUnits, validateMovementDate } from '../../utils/money.ts';
 import { formatMoneyLTR } from '../../utils/format.ts';
 import { computeTreasuryOverview, OFFICE_EXPENSE_CATEGORIES } from '../../utils/treasury.ts';
 import { AuthenticatedRequest, authMiddleware, cleanOptionalString, requireRoles } from './shared.ts';
 
 const VALID_PAYMENT_METHODS: OfficePaymentMethod[] = ['cash', 'bank_transfer', 'cheque', 'ccp_baridimob'];
 
-function resolveDateInput(raw: unknown): string | null {
-  if (raw === undefined || raw === null || raw === '') {
-    return getAlgeriaTodayIso();
-  }
-  if (typeof raw !== 'string') return null;
-  const v = raw.trim();
-  return isValidIsoDate(v) ? v : null;
-}
+const resolveDateInput = (raw: unknown): string | null => validateMovementDate(raw).date ?? null;
 
 export function registerTreasuryRoutes(app: Express) {
   app.get(
@@ -59,7 +52,7 @@ export function registerTreasuryRoutes(app: Express) {
 
       const resolvedDate = resolveDateInput(date);
       if (!resolvedDate) {
-        return res.status(400).json({ error: 'تاريخ المصروف غير صالح (YYYY-MM-DD)' });
+        return res.status(400).json({ error: 'تاريخ المصروف غير صالح أو في المستقبل (YYYY-MM-DD)' });
       }
 
       const resolvedCat = (category || 'other') as OfficeOperatingExpenseCategory;
@@ -122,20 +115,21 @@ export function registerTreasuryRoutes(app: Express) {
     (req: AuthenticatedRequest, res: Response) => {
       const data = db.get();
       data.officeExpenses = data.officeExpenses || [];
-      const expense = data.officeExpenses.find((e) => e.id === req.params.id);
-      if (!expense) {
+      const stored = data.officeExpenses.find((e) => e.id === req.params.id);
+      if (!stored) {
         return res.status(404).json({ error: 'المصروف غير موجود' });
       }
-      if (expense.voidedAt) {
+      if (stored.voidedAt) {
         return res.status(400).json({ error: 'لا يمكن تعديل مصروف ملغى' });
       }
+      const expense = { ...stored }; // written back only once every field is valid
 
       const { date, category, amount, paymentMethod, beneficiary, note } = req.body || {};
 
       if (date !== undefined) {
         const resolvedDate = resolveDateInput(date);
         if (!resolvedDate) {
-          return res.status(400).json({ error: 'تاريخ المصروف غير صالح (YYYY-MM-DD)' });
+          return res.status(400).json({ error: 'تاريخ المصروف غير صالح أو في المستقبل (YYYY-MM-DD)' });
         }
         expense.date = resolvedDate;
       }
@@ -179,6 +173,7 @@ export function registerTreasuryRoutes(app: Express) {
 
       expense.updatedBy = req.user!.displayName;
       expense.updatedAt = new Date().toISOString();
+      Object.assign(stored, expense);
       db.save();
 
       db.logAudit(

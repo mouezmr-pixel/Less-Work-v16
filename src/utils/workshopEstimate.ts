@@ -135,7 +135,7 @@ export function calculateWorkshopEstimateSummary(
   let feeNoteText: string | undefined = undefined;
 
   if (pricingMethod === 'percentage') {
-    estimatedFee = roundHalfUp(estimatedBudgetAmount * (rate / 100));
+    estimatedFee = roundHalfUp((estimatedBudgetAmount * rate) / 100);
 
     if (basis === 'contract_value') {
       isFeeFixedOnEstimate = true;
@@ -199,9 +199,9 @@ export function calculateWorkshopEstimateSummary(
       // Contract value keeps fee fixed on estimate
       actFee = estimatedFee;
     } else if (basis === 'actual_expenses') {
-      actFee = roundHalfUp(actExpenses * (rate / 100));
+      actFee = roundHalfUp((actExpenses * rate) / 100);
     } else if (basis === 'owner_funds_received') {
-      actFee = roundHalfUp((Number(ownerFundsReceived) || 0) * (rate / 100));
+      actFee = roundHalfUp(((Number(ownerFundsReceived) || 0) * rate) / 100);
     }
   } else if (pricingMethod === 'monthly') {
     const sDate = startDate || serviceSnapshot?.startDate || getAlgeriaTodayIso();

@@ -183,6 +183,13 @@ export function isProjectFundEnabled(
   return Boolean(file.fundEnabled || file.projectFundEnabled);
 }
 
+/** Workshop files created before the fund switch existed have no flag at all: their fund is open. */
+export function hasOpenFund(
+  file?: { kind?: string; fundEnabled?: boolean; projectFundEnabled?: boolean } | null
+): boolean {
+  return isProjectFundEnabled(file) || (file?.kind === 'workshop' && file.projectFundEnabled !== false);
+}
+
 export function isDualTrackFile(
   file?: {
     kind?: 'office' | 'workshop' | string;
@@ -237,6 +244,11 @@ export function isCancelledFile(
 ): boolean {
   if (!file || file.status !== 'closed') return false;
   return Boolean(file.closeReason && file.closeReason !== 'completed');
+}
+
+/** A quote the client refused and never paid anything on: it is neither a claim nor revenue. */
+export function isRejectedQuote(file?: { quoteStatus?: string } | null, totalPaid = 0): boolean {
+  return file?.quoteStatus === 'rejected' && totalPaid <= 0;
 }
 
 export function applyCancelledFileBalance(

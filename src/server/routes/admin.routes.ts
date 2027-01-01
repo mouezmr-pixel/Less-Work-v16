@@ -12,6 +12,7 @@ function applySettingsPatch(current: any, body: any) {
   const knownKeys = new Set<string>([...Object.keys(defaultSettings), ...Object.keys(current || {})]);
   const safeBody: Record<string, unknown> = {};
   for (const key of Object.keys(body || {})) {
+    if (key === 'fileSequenceCounters') continue; // owned by the server: resetting it would reuse file codes
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     if (knownKeys.has(key)) safeBody[key] = body[key];
   }

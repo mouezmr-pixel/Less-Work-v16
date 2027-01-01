@@ -136,24 +136,21 @@ export function registerUsersRoutes(app: Express): void {
         if (isNaN(val) || val < 0) {
           return res.status(400).json({ error: 'التكلفة الشهرية يجب أن تكون رقماً غير سالب' });
         }
-        targetUser.monthlyCostDzd = Math.round(val);
       }
       if (standardMonthlyHours !== undefined) {
         const hrs = Number(standardMonthlyHours);
         if (isNaN(hrs) || hrs <= 0) {
           return res.status(400).json({ error: 'عدد الساعات الشهرية القياسية يجب أن يكون أكبر من الصفر' });
         }
-        targetUser.standardMonthlyHours = hrs;
       }
+      const weeklyTarget = Number(targetWeeklyTasks || 0);
+      if (isNaN(weeklyTarget) || weeklyTarget < 0) {
+        return res.status(400).json({ error: 'الهدف الأسبوعي للمهام غير صالح' });
+      }
+      if (monthlyCostDzd !== undefined) targetUser.monthlyCostDzd = Math.round(Number(monthlyCostDzd));
+      if (standardMonthlyHours !== undefined) targetUser.standardMonthlyHours = Number(standardMonthlyHours);
       if (targetWeeklyTasks !== undefined) {
-        const tgt = Number(targetWeeklyTasks);
-        if (targetWeeklyTasks === null || targetWeeklyTasks === '') {
-          targetUser.targetWeeklyTasks = undefined;
-        } else if (isNaN(tgt) || tgt < 0) {
-          return res.status(400).json({ error: 'الهدف الأسبوعي للمهام غير صالح' });
-        } else {
-          targetUser.targetWeeklyTasks = tgt;
-        }
+        targetUser.targetWeeklyTasks = targetWeeklyTasks === null || targetWeeklyTasks === '' ? undefined : weeklyTarget;
       }
 
       db.save();
@@ -180,14 +177,14 @@ export function registerUsersRoutes(app: Express): void {
     }
 
     if (displayName !== undefined) {
-      if (!displayName || !displayName.trim()) {
+      if (typeof displayName !== 'string' || !displayName.trim()) {
         return res.status(400).json({ error: 'الاسم الكامل مطلوب' });
       }
-      targetUser.displayName = displayName.trim();
     }
+    if (phone && typeof phone !== 'string') return res.status(400).json({ error: 'رقم الهاتف غير صالح' });
 
     if (username !== undefined) {
-      const trimmedUser = username.trim().toLowerCase();
+      const trimmedUser = typeof username === 'string' ? username.trim().toLowerCase() : '';
       if (!trimmedUser) {
         return res.status(400).json({ error: 'اسم المستخدم مطلوب' });
       }
@@ -198,6 +195,7 @@ export function registerUsersRoutes(app: Express): void {
       targetUser.username = username.trim();
     }
 
+    if (displayName !== undefined) targetUser.displayName = displayName.trim();
     if (phone !== undefined) {
       targetUser.phone = phone ? phone.trim() : undefined;
     }
@@ -290,9 +288,13 @@ export function registerUsersRoutes(app: Express): void {
         return res.status(404).json({ error: 'المستخدم غير موجود' });
       }
 
+      if (targetUser.role === 'client') {
+        return res.status(400).json({ error: 'حساب الزبون لا يتحول إلى حساب موظف. أنشئ حساباً جديداً للموظف.' });
+      }
+
       if (targetUser.role === 'manager' && role !== 'manager') {
-        const managerCount = data.users.filter((u) => u.role === 'manager').length;
-        if (managerCount <= 1) {
+        const otherActive = data.users.some((u) => u.role === 'manager' && !u.isDisabled && u.id !== targetUser.id);
+        if (!otherActive) {
           return res.status(400).json({ error: 'لا يمكن تجريد المسير الوحيد للمكتب من رتبته' });
         }
       }

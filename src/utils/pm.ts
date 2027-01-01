@@ -3,19 +3,21 @@ import {
   FileItem,
   FundEntry,
   OfficeDirectCostCategory,
-  PercentageBasis,
   Service,
-  ServicePricingMethod,
   Settings,
   Task,
   User,
 } from '../types/index.ts';
 import { computeProjectProgress, ProjectProgressResult } from './progress.ts';
-import { isCancelledFile } from './rules.ts';
-import { roundHalfUp, TransactionRecord, getAlgeriaTodayIso } from './money.ts';
-import { computeFundSummary, followUpAccrualEndDate } from './fund.ts';
-import { getFileActiveTracks } from './rules.ts';
-import { calculateFollowUpFee, calculateWorkshopMonths } from './services.ts';
+import {
+  getFileActiveTracks,
+  isCancelledFile,
+  isOfficeAccountEnabled,
+  isProjectFundEnabled,
+  isRejectedQuote,
+} from './rules.ts';
+import { computeFileBalance, roundHalfUp, TransactionRecord, getAlgeriaTodayIso } from './money.ts';
+import { computeFundSummary } from './fund.ts';
 import type { AppLanguage } from '../i18n/types.ts';
 
 export type ScheduleHealth = 'on_track' | 'soon' | 'overdue' | 'no_date';
@@ -394,7 +396,7 @@ export function computeProfitabilityAnalytics(
   tasks: Task[],
   users: User[],
   fundEntries: FundEntry[],
-  _transactions: TransactionRecord[],
+  transactions: TransactionRecord[],
   _services: Service[],
   settings: Settings,
   now: Date = new Date()
@@ -404,7 +406,16 @@ export function computeProfitabilityAnalytics(
   const todayIso = getAlgeriaTodayIso(now);
 
   // Exclude cancelled / rejected / duplicate files from firm profitability ranking
-  const eligibleFiles = files.filter((f) => !isCancelledFile(f));
+  const txByFile = new Map<string, TransactionRecord[]>();
+  for (const t of transactions) {
+    const list = txByFile.get(t.fileId);
+    if (list) list.push(t);
+    else txByFile.set(t.fileId, [t]);
+  }
+  const balances = new Map(files.map((f) => [f.id, computeFileBalance(f.fee_total, txByFile.get(f.id) || [])]));
+  const eligibleFiles = files.filter(
+    (f) => !isCancelledFile(f) && !isRejectedQuote(f, balances.get(f.id)!.totalPaid)
+  );
 
   const projectRows: ProjectProfitabilityRow[] = eligibleFiles.map((file) => {
     const fileTasks = tasks.filter((t) => t.fileId === file.id);
@@ -412,7 +423,7 @@ export function computeProfitabilityAnalytics(
 
     // 1. Office Study Revenue (HT, strictly excluding pass-through TVA)
     let officeStudyRevenueHT = 0;
-    if (file.officeAccountEnabled !== false && file.fee_total !== null && file.fee_total !== undefined && file.fee_total > 0) {
+    if (isOfficeAccountEnabled(file) && file.fee_total !== null && file.fee_total !== undefined && file.fee_total > 0) {
       if (file.fee_ht !== undefined && file.fee_ht !== null && file.fee_ht >= 0) {
         officeStudyRevenueHT = roundHalfUp(file.fee_ht);
       } else if (file.taxEnabled && (file.taxRate ?? 0) > 0) {
@@ -420,58 +431,19 @@ export function computeProfitabilityAnalytics(
       } else {
         officeStudyRevenueHT = roundHalfUp(file.fee_total);
       }
+      // Waived or uncollectible amounts are not revenue (their VAT share is not ours either)
+      const writtenOff = Math.min(balances.get(file.id)!.writtenOffAmount, file.fee_total);
+      officeStudyRevenueHT -= roundHalfUp((writtenOff * officeStudyRevenueHT) / file.fee_total);
     }
 
     // 2. Earned Workshop Supervision Fee (strictly excluding owner's execution construction fund)
     let workshopSupervisionRevenueHT = 0;
-    const hasFund =
-      file.kind === 'workshop' ||
-      Boolean((file.fundEnabled || file.projectFundEnabled) && (file.workshopEstimate || file.estimatedBudget || file.contractValue));
-    if (hasFund) {
-      const snap =
-        file.kind === 'workshop' && file.serviceSnapshot
-          ? file.serviceSnapshot
-          : {
-              pricingMethod: 'percentage' as ServicePricingMethod,
-              value: file.workshopEstimate?.supervisionFeePercent ?? 15,
-              percentageBasis: file.workshopEstimate?.feeBasis ?? ('actual_expenses' as PercentageBasis),
-            };
-      const method = snap?.pricingMethod === 'monthly' ? 'monthly' : 'percentage';
-      const rate = snap?.value ?? 15;
-      const basis = snap?.percentageBasis || 'actual_expenses';
-      const monthlyAmt =
-        (snap as any)?.monthlyAmount !== undefined
-          ? Number((snap as any).monthlyAmount)
-          : method === 'monthly'
-          ? Number(snap?.value || 0)
-          : 0;
-      const startDate = file.startDate || (snap as any)?.startDate || file.createdAt.split('T')[0];
-      const endDate = followUpAccrualEndDate(file, todayIso);
-
-      const fileFundEntries = fundEntries.filter((e) => e.fileId === file.id);
-      const fundSummary = computeFundSummary(fileFundEntries, { file, monthCountingMethod: settings.monthCountingMethod });
-      const contractValue =
-        file.workshopEstimate?.estimatedConstructionCost ||
-        file.contractValue ||
-        file.estimatedBudget?.result ||
-        0;
-
-      if (method === 'monthly') {
-        const months = calculateWorkshopMonths(
-          startDate,
-          endDate,
-          settings.monthCountingMethod || 'started_month'
-        );
-        workshopSupervisionRevenueHT = roundHalfUp(months * monthlyAmt);
-      } else {
-        workshopSupervisionRevenueHT = roundHalfUp(
-          calculateFollowUpFee(rate, basis, {
-            actualExpenses: fundSummary.totalSpent,
-            contractValue,
-            ownerFundsReceived: fundSummary.totalReceived,
-          })
-        );
-      }
+    if (file.kind === 'workshop' || isProjectFundEnabled(file)) {
+      // The same engine as the fund screen, so both always show the same fee
+      workshopSupervisionRevenueHT = computeFundSummary(
+        fundEntries.filter((e) => e.fileId === file.id),
+        { file, monthCountingMethod: settings.monthCountingMethod, asOf: todayIso }
+      ).accruedOfficeFee;
     }
 
     const officeRevenueHT = officeStudyRevenueHT + workshopSupervisionRevenueHT;

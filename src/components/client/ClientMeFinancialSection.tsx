@@ -2,7 +2,7 @@ import React from 'react';
 import { Money, DateText, Num } from '../ui/Format.tsx';
 import { Panel, PanelContent } from '../ui/Panel.tsx';
 import { Tag } from '../ui/Tag.tsx';
-import { ServiceSnapshot, EstimatedBudgetSnapshot } from '../../types/index.ts';
+import { ServiceSnapshot, EstimatedBudgetSnapshot, WorkshopStorySnapshot } from '../../types/index.ts';
 import { formatFollowUpPlainArabic } from '../../utils/services.ts';
 import { calculateWorkshopEstimateSummary, getBasisDisplayLabel } from '../../utils/workshopEstimate.ts';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
@@ -12,6 +12,8 @@ interface Props {
   isWorkshop?: boolean;
   contractValue?: number;
   estimatedBudget?: EstimatedBudgetSnapshot;
+  /** Present only when the office shares the workshop report with the client. */
+  workshopStory?: WorkshopStorySnapshot;
   financial: {
     agreedFee: number;
     paid: number;
@@ -22,6 +24,7 @@ interface Props {
     daysUntilDue?: number;
     payments: {
       id: string;
+      type?: 'payment' | 'refund';
       amountMinor: number;
       date: string;
       notes?: string;
@@ -42,6 +45,7 @@ export const ClientMeFinancialSection: React.FC<Props> = ({
   isWorkshop,
   contractValue,
   estimatedBudget,
+  workshopStory,
   financial,
   situations,
 }) => {
@@ -58,8 +62,8 @@ export const ClientMeFinancialSection: React.FC<Props> = ({
           estimatedBudget,
           contractValue,
           serviceSnapshot,
-          actualExpenses: situations?.reduce((acc, s) => acc + s.amountMinor, 0) || 0,
-          ownerFundsReceived: financial.paid,
+          actualExpenses: workshopStory?.summary.totalSpent ?? 0,
+          ownerFundsReceived: workshopStory?.summary.totalReceived ?? 0,
         },
         lang
       )
@@ -85,62 +89,66 @@ export const ClientMeFinancialSection: React.FC<Props> = ({
 
           {isWorkshopPricing && workshopSummary ? (
             <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg text-center">
-                <div>
-                  <span className="text-xs text-[var(--mute)] block mb-0.5">
-                    {t.fileDetail.estimateBudgetCol}
-                  </span>
-                  <span className="text-sm font-bold text-[var(--ink)]">
-                    <Money amount={workshopSummary.estimatedWorksBudget} />
-                  </span>
-                </div>
-                <div>
-                  <div className="flex items-center justify-center gap-1.5 mb-0.5">
-                    <span className="text-xs text-[var(--mute)]">{t.fileDetail.estimateFeeCol}</span>
-                    <Tag variant="info">{getBasisDisplayLabel(workshopSummary.basis, lang)}</Tag>
+              {workshopSummary.estimatedWorksBudget > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 bg-[var(--surface-subtle)] border border-[var(--line)] rounded-lg text-center">
+                  <div>
+                    <span className="text-xs text-[var(--mute)] block mb-0.5">
+                      {t.fileDetail.estimateBudgetCol}
+                    </span>
+                    <span className="text-sm font-bold text-[var(--ink)]">
+                      <Money amount={workshopSummary.estimatedWorksBudget} />
+                    </span>
                   </div>
-                  <span className="text-sm font-bold text-[var(--brand-text)]">
-                    {workshopSummary.estimatedFollowUpFee !== null ? (
-                      <Money amount={workshopSummary.estimatedFollowUpFee} />
-                    ) : (
-                      isFr ? 'Mensuel' : 'شهرياً'
-                    )}
-                  </span>
+                  <div>
+                    <div className="flex items-center justify-center gap-1.5 mb-0.5">
+                      <span className="text-xs text-[var(--mute)]">{t.fileDetail.estimateFeeCol}</span>
+                      <Tag variant="info">{getBasisDisplayLabel(workshopSummary.basis, lang)}</Tag>
+                    </div>
+                    <span className="text-sm font-bold text-[var(--brand-text)]">
+                      {workshopSummary.estimatedFollowUpFee !== null ? (
+                        <Money amount={workshopSummary.estimatedFollowUpFee} />
+                      ) : (
+                        isFr ? 'Mensuel' : 'شهرياً'
+                      )}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-[var(--mute)] block mb-0.5">
+                      {t.fileDetail.estimateTotalCol}
+                    </span>
+                    <span className="text-sm font-bold text-[var(--ink)]">
+                      {workshopSummary.estimatedTotalOnOwner !== null ? (
+                        <Money amount={workshopSummary.estimatedTotalOnOwner} />
+                      ) : (
+                        '—'
+                      )}
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-xs text-[var(--mute)] block mb-0.5">
-                    {t.fileDetail.estimateTotalCol}
-                  </span>
-                  <span className="text-sm font-bold text-[var(--ink)]">
-                    {workshopSummary.estimatedTotalOnOwner !== null ? (
-                      <Money amount={workshopSummary.estimatedTotalOnOwner} />
-                    ) : (
-                      '—'
-                    )}
-                  </span>
-                </div>
-              </div>
+              )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-center text-xs">
-                <div className="p-2.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)]">
-                  <span className="text-xs text-[var(--mute)] block mb-0.5">
-                    {t.portal.depositsReceivedLabel}:
-                  </span>
-                  <span className="font-bold text-[var(--ok)]">
-                    <Money amount={financial.paid} />
-                  </span>
+              {workshopStory && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-center text-xs">
+                  <div className="p-2.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)]">
+                    <span className="text-xs text-[var(--mute)] block mb-0.5">
+                      {t.portal.depositsReceivedLabel}:
+                    </span>
+                    <span className="font-bold text-[var(--ok)]">
+                      <Money amount={workshopStory.summary.totalReceived} />
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)]">
+                    <span className="text-xs text-[var(--mute)] block mb-0.5">
+                      {t.portal.totalSpentLabel}:
+                    </span>
+                    <span className="font-bold text-[var(--ink)]">
+                      <Money amount={workshopSummary.actualExpenses} />
+                    </span>
+                  </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)]">
-                  <span className="text-xs text-[var(--mute)] block mb-0.5">
-                    {t.portal.totalSpentLabel}:
-                  </span>
-                  <span className="font-bold text-[var(--ink)]">
-                    <Money amount={workshopSummary.actualExpenses} />
-                  </span>
-                </div>
-              </div>
+              )}
 
-              {workshopSummary.hasWorksOverrun && (
+              {workshopSummary.estimatedWorksBudget > 0 && workshopSummary.hasWorksOverrun && (
                 <div className="p-2.5 rounded-lg bg-[var(--bad-bg)] border border-[var(--bad-line)] text-xs font-semibold text-[var(--bad)] text-center">
                   {isFr
                     ? 'Alerte : les dépenses réelles dépassent le budget estimatif des travaux de '
@@ -197,6 +205,9 @@ export const ClientMeFinancialSection: React.FC<Props> = ({
                       <span className="font-bold text-[var(--ink)]">
                         <DateText value={p.date} />
                       </span>
+                      {p.type === 'refund' && (
+                        <span className="text-xs text-[var(--mute)] ms-2">{isFr ? 'Remboursement' : 'مبلغ مُرجَع'}</span>
+                      )}
                       {p.notes && <span className="text-xs text-[var(--mute)] ms-2">{p.notes}</span>}
                     </div>
                     <span className="font-bold text-[var(--ok)]">
@@ -217,6 +228,11 @@ export const ClientMeFinancialSection: React.FC<Props> = ({
             <h2 className="text-sm font-bold text-[var(--ink)]">
               {isFr ? 'Situations de travaux chantier' : 'كشوفات ورشة الإنجاز'}
             </h2>
+            <p className="text-xs text-[var(--mute)]">
+              {isFr
+                ? 'Honoraires de suivi cumulés à la date de chaque situation.'
+                : 'المبلغ هو أتعاب المتابعة المتراكمة إلى تاريخ كل كشف.'}
+            </p>
             <div className="space-y-1.5 text-xs">
               {situations.map((sit) => (
                 <div

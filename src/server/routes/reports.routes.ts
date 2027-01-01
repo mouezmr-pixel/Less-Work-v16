@@ -1,8 +1,8 @@
 import type { Express } from 'express';
 import { Response } from 'express';
 import { db } from '../db.ts';
-import { computeFileBalance } from '../../utils/money.ts';
-import { isOfficeAccountEnabled } from '../../utils/rules.ts';
+import { computeFileBalance, getAlgeriaTodayIso } from '../../utils/money.ts';
+import { isOfficeAccountEnabled, isRejectedQuote } from '../../utils/rules.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { computeMarketingAnalytics } from '../../utils/marketing.ts';
 import { computeProjectsOverview, computeStaffTeamStats, computeProfitabilityAnalytics } from '../../utils/pm.ts';
@@ -17,12 +17,12 @@ export function registerReportsRoutes(app: Express): void {
     const data = db.get();
     const canSeeFinance = req.user?.role === 'manager' || req.user?.role === 'finance';
     const scopedFiles = visibleFiles(data.files, req.user);
+    const today = getAlgeriaTodayIso();
 
     const activeFiles = scopedFiles.filter((f) => f.status !== 'closed' && f.status !== 'disputed');
     const activeFileIds = new Set(activeFiles.map((f) => f.id));
     const lateFiles = activeFiles.filter((f) => {
-      if (!f.dueDate) return false;
-      return new Date(f.dueDate).getTime() < Date.now() && f.status !== 'delivered';
+      return Boolean(f.dueDate && f.dueDate < today && f.status !== 'delivered'); // due today is not late yet
     });
 
     const blockedTasks = data.tasks.filter(
@@ -38,10 +38,12 @@ export function registerReportsRoutes(app: Express): void {
       for (const file of activeFiles) {
         const fTxs = data.transactions.filter((t) => t.fileId === file.id);
         const b = computeFileBalance(file.fee_total, fTxs);
-        totalDue += b.remainingBalance > 0 ? b.remainingBalance : 0;
         totalPaid += b.totalPaid;
+        // Same definition as the receivables of the treasury
+        if (!isOfficeAccountEnabled(file) || isRejectedQuote(file, b.totalPaid)) continue;
+        totalDue += b.remainingBalance > 0 ? b.remainingBalance : 0;
 
-        if (isOfficeAccountEnabled(file) && b.remainingBalance > 0 && file.paymentDueDate) {
+        if (b.remainingBalance > 0 && file.paymentDueDate) {
           const dueInfo = getPaymentDueStatus(b.remainingBalance, file.paymentDueDate);
           if (dueInfo.status === 'overdue' || dueInfo.status === 'due_today' || dueInfo.status === 'upcoming_3d') {
             const c = data.clients.find((cli) => cli.id === file.clientId);

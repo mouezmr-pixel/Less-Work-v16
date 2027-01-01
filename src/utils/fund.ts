@@ -474,7 +474,7 @@ export function resolveFollowUpTerms(file?: FollowUpFileInput | null): FollowUpT
     return { method: 'monthly', rate: 0, basis: 'actual_expenses', monthlyAmount: Number(snap.monthlyAmount ?? snap.value ?? 0) };
   }
   const basis =
-    (file?.kind === 'workshop' ? snap?.percentageBasis : file?.workshopEstimate?.feeBasis) || 'actual_expenses';
+    (file?.kind === 'workshop' && snap ? snap.percentageBasis : file?.workshopEstimate?.feeBasis) || 'actual_expenses';
   return { method: 'percentage', rate: getFileSupervisionRatePercent(file), basis, monthlyAmount: 0 };
 }
 
@@ -510,7 +510,7 @@ export function resolveFundEntries(entries: FundEntry[]): FundEntry[] {
     return cur?.id ?? id;
   };
 
-  return entries.map((entry) => {
+  const resolved = entries.map((entry) => {
     let out = entry;
     const seen = new Set<string>();
     let prevId = entry.correctedFromEntryId;
@@ -532,6 +532,13 @@ export function resolveFundEntries(entries: FundEntry[]): FundEntry[] {
       if (target !== out.settlementOfEntryId) out = { ...out, settlementOfEntryId: target };
     }
     return out;
+  });
+
+  // A settlement always belongs to whoever the debt is owed to, even if the purchase was later corrected
+  const workerOf = new Map(resolved.map((e) => [e.id, e.workerId]));
+  return resolved.map((e) => {
+    const creditor = e.settlementOfEntryId ? workerOf.get(e.settlementOfEntryId) : undefined;
+    return creditor && creditor !== e.workerId ? { ...e, workerId: creditor } : e;
   });
 }
 

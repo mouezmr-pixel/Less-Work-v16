@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import crypto from 'node:crypto';
 import { db } from '../db.ts';
 import { lockedFileError } from '../fundGuards.ts';
-import { computeFileBalance, toMinorUnits, isValidIsoDate, getAlgeriaTodayIso, TransactionRecord } from '../../utils/money.ts';
+import { computeFileBalance, toMinorUnits, isValidIsoDate, validateMovementDate, getAlgeriaTodayIso, TransactionRecord } from '../../utils/money.ts';
 import { OfficeDirectCost, OfficeDirectCostCategory } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { isCancelledFile, applyCancelledFileBalance, isOfficeAccountEnabled } from '../../utils/rules.ts';
@@ -21,21 +21,7 @@ import {
 const hasActiveRefund = (txs: { id: string; fileId: string; type: string; reversalOfTransactionId?: string }[], fileId: string) =>
   txs.some((t) => t.fileId === fileId && t.type === 'refund' && !txs.some((r) => r.reversalOfTransactionId === t.id));
 
-/** Validates an optional ISO date input and returns either `{ date }` or `{ error }`. */
-function validateDateInput(raw: unknown): { date?: string; error?: string } {
-  if (raw === undefined || raw === null || raw === '') return { date: getAlgeriaTodayIso() };
-  if (typeof raw !== 'string') return { error: 'تاريخ الحركة غير صالح (YYYY-MM-DD)' };
-  const v = raw.trim();
-  if (!isValidIsoDate(v)) return { error: 'تاريخ الحركة غير صالح (YYYY-MM-DD)' };
-  const today = getAlgeriaTodayIso();
-  if (v > today) return { error: 'لا يمكن أن يكون التاريخ في المستقبل' };
-  if (v < '2000-01-01') return { error: 'تاريخ الحركة غير صالح (YYYY-MM-DD)' };
-  return { date: v };
-}
-
-function resolveDateInput(raw: unknown): string | null {
-  return validateDateInput(raw).date ?? null;
-}
+const resolveDateInput = (raw: unknown): string | null => validateMovementDate(raw).date ?? null;
 
 /** Next sequential receipt number for the current year: REC-2026-0001, REC-2026-0002, ... (never reused, even after reversals). */
 function nextReceiptNo(transactions: TransactionRecord[]): string {
@@ -119,7 +105,7 @@ async function recordFileTransaction(req: AuthenticatedRequest, res: Response, o
       remainingBalance: balanceBefore.remainingBalance,
     });
   }
-  const txDateCheck = validateDateInput(date);
+  const txDateCheck = validateMovementDate(date);
   if (!txDateCheck.date) {
     return res.status(400).json({ error: txDateCheck.error || 'تاريخ الحركة غير صالح (YYYY-MM-DD)' });
   }
@@ -308,6 +294,10 @@ export function registerFinanceRoutes(app: Express): void {
     const data = db.get();
     const file = data.files.find((f) => f.id === req.params.id);
     if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
+    const idem = readIdempotencyKey(req);
+    if (idem.invalid) return res.status(400).json({ error: 'Idempotency-Key غير صالح' });
+    const replay = idem.key && data.transactions.find((t) => t.fileId === file.id && t.idempotencyKey === idem.key);
+    if (replay) return res.status(200).json({ transaction: replay, idempotentReplay: true });
     const amountMinor = toMinorUnits(req.body?.amount);
     const date = resolveDateInput(req.body?.date);
     const { overpaidAmount } = computeFileBalance(file.fee_total, data.transactions.filter((t) => t.fileId === file.id));
@@ -325,6 +315,7 @@ export function registerFinanceRoutes(app: Express): void {
       receiptNo: `RMB-${year}-${String(count + 1).padStart(4, '0')}`,
       notes: cleanOptionalString(req.body?.notes) || undefined,
       createdBy: req.user!.displayName,
+      ...(idem.key ? { idempotencyKey: idem.key } : {}),
     };
     data.transactions.push(transaction);
     db.save();
@@ -603,6 +594,8 @@ export function registerFinanceRoutes(app: Express): void {
       if (target.voidedAt) {
         return res.status(400).json({ error: 'تم إلغاء هذا المصروف مسبقاً' });
       }
+      const locked = lockedFileError(file);
+      if (locked) return res.status(400).json({ error: locked });
 
       target.voidedAt = new Date().toISOString();
       target.voidedBy = req.user!.displayName;

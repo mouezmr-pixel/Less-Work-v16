@@ -2,7 +2,7 @@ import type { Express } from 'express';
 import { Request, Response } from 'express';
 import crypto from 'node:crypto';
 import { db, hashToken } from '../db.ts';
-import { computeFileBalance } from '../../utils/money.ts';
+import { computeFileBalance, TransactionRecord } from '../../utils/money.ts';
 import { applyCancelledFileBalance, checkClientDuplicates } from '../../utils/rules.ts';
 import { Client, Property, Invitation } from '../../types/index.ts';
 import { normalizeReferrerTag } from '../../utils/marketing.ts';
@@ -22,6 +22,11 @@ import {
 } from './shared.ts';
 
 import { clientScopeGuard, visibleClients, visibleFiles } from '../access.ts';
+/** True while the client has an uncollectible debt that was not reversed. */
+function hasActiveBadDebt(transactions: TransactionRecord[] = [], clientId: string): boolean {
+  return computeFileBalance(0, transactions.filter((t) => t.clientId === clientId)).hasBadDebtWriteOff;
+}
+
 export function registerClientsRoutes(app: Express): void {
   // Architects only reach clients of their own files (or clients with no file yet)
   app.use('/api/clients/:id', authMiddleware, clientScopeGuard);
@@ -36,9 +41,7 @@ export function registerClientsRoutes(app: Express): void {
       const clientProperties = data.properties.filter((p) => p.clientId === c.id);
       const clientFiles = scopedFiles.filter((f) => f.clientId === c.id);
       const hasDisputedFile = clientFiles.some((f) => f.status === 'disputed');
-      const hasBadDebt = (data.transactions || []).some(
-        (t) => t.clientId === c.id && t.type === 'write_off' && t.settlementKind === 'bad_debt'
-      );
+      const hasBadDebt = hasActiveBadDebt(data.transactions, c.id);
       return {
         ...sanitizeClient(c),
         propertiesCount: clientProperties.length,
@@ -131,9 +134,7 @@ export function registerClientsRoutes(app: Express): void {
     });
 
     const hasDisputedFile = files.some((f) => f.status === 'disputed');
-    const hasBadDebt = (data.transactions || []).some(
-      (t) => t.clientId === client.id && t.type === 'write_off' && t.settlementKind === 'bad_debt'
-    );
+    const hasBadDebt = hasActiveBadDebt(data.transactions, client.id);
 
     res.json({
       client: sanitizeClient(client),
@@ -362,8 +363,9 @@ export function registerClientsRoutes(app: Express): void {
         `تم إنشاء رابط دعوة تفعيل حساب للزبون: ${client.name}`
       );
 
+      const { tokenHash: _hash, ...publicInvitation } = invitation;
       res.status(201).json({
-        invitation,
+        invitation: publicInvitation,
         rawToken,
         inviteUrl: `#/invite/${rawToken}`,
       });
@@ -487,8 +489,11 @@ export function registerClientsRoutes(app: Express): void {
       if (!client) return res.status(404).json({ error: 'الزبون غير موجود' });
 
       const { address, wilaya, commune, area_m2, notes } = req.body;
-      if (!address || !area_m2) {
-        return res.status(400).json({ error: 'عنوان العقار ومساحته مطلوبان' });
+      if (typeof address !== 'string' || !address.trim() || !(Number(area_m2) > 0)) {
+        return res.status(400).json({ error: 'عنوان العقار ومساحته (رقم موجب) مطلوبان' });
+      }
+      if ([wilaya, commune, notes].some((v) => v !== undefined && v !== null && typeof v !== 'string')) {
+        return res.status(400).json({ error: 'بيانات العقار غير صالحة' });
       }
 
       const newProp: Property = {

@@ -1,5 +1,6 @@
 import { AcquisitionChannel, Client, FileItem } from '../types/index.ts';
 import type { AppLanguage } from '../i18n/types.ts';
+import { isCancelledFile, isOfficeAccountEnabled } from './rules.ts';
 
 export const ACQUISITION_CHANNEL_LABELS: Record<AcquisitionChannel, string> = {
   social_media: 'وسائل التواصل الاجتماعي',
@@ -133,10 +134,11 @@ export function computeMarketingAnalytics(
     let clientSettledFiles = 0;
 
     for (const f of clientFiles) {
+      if (isCancelledFile(f)) continue; // neither active nor settled, and its fee will never be billed
       if (f.status === 'closed') clientSettledFiles++;
       else clientActiveFiles++;
 
-      if (f.quoteStatus === 'accepted' && typeof f.fee_total === 'number' && f.fee_total > 0) {
+      if (isOfficeAccountEnabled(f) && f.quoteStatus === 'accepted' && typeof f.fee_total === 'number' && f.fee_total > 0) {
         clientApprovedFees += f.fee_total;
       }
     }

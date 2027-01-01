@@ -15,7 +15,7 @@ import {
 } from '../types/index.ts';
 import { computeFundSummary } from './fund.ts';
 import { computeFileBalance, roundHalfUp, TransactionRecord } from './money.ts';
-import { isCancelledFile, isOfficeAccountEnabled, isProjectFundEnabled } from './rules.ts';
+import { isCancelledFile, isOfficeAccountEnabled, isProjectFundEnabled, isRejectedQuote } from './rules.ts';
 
 export const OFFICE_EXPENSE_CATEGORIES: OfficeOperatingExpenseCategory[] = [
   'rent',
@@ -326,7 +326,7 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
         clientName,
         claimAmount,
         workshopCashBalance: file.disputeRecord?.workshopCashBalanceSnapshot,
-        workshopDeferredFee: file.disputeRecord?.workshopDeferredFeeSnapshot,
+        workshopDeferredFee: workshopDeferred,
         disputedAt: file.disputeRecord?.disputedAt,
         reason: file.disputeRecord?.reason,
       });
@@ -339,7 +339,7 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
 
     if (isOfficeAccountEnabled(file) && file.status !== 'closed') {
       const bal = computeFileBalance(file.fee_total, fileTxMap.get(file.id) || []);
-      if (bal.remainingBalance > 0) {
+      if (bal.remainingBalance > 0 && !isRejectedQuote(file, bal.totalPaid)) {
         activeStudyReceivables += bal.remainingBalance;
         activeStudyFiles.push({
           fileId: file.id,

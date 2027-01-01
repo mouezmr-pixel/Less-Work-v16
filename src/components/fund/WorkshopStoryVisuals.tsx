@@ -675,7 +675,8 @@ export const OwnerDepositsCurveCard: React.FC<OwnerDepositsCurveCardProps> = ({
             </svg>
           </div>
 
-          {!hideTable && (
+          {/* A single deposit has no curve to draw: the table is then the only content */}
+          {(!hideTable || deposits.length < 2) && (
             <div className="border border-[var(--line)] rounded-lg overflow-hidden">
               <Table>
                 <TableHeader>

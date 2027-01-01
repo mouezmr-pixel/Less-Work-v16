@@ -236,6 +236,10 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
     }
   };
 
+  const isMonthlyFollowUp = file.kind === 'workshop' && file.serviceSnapshot?.pricingMethod === 'monthly';
+  const feeField =
+    isMonthlyFollowUp ? 'hidden' : currentUser?.role === 'manager' || currentUser?.role === 'finance' ? 'editable' : 'readonly';
+
   const handleOpenEditBudget = () => {
     setEditBudgetMode(file.estimatedBudget?.mode || (file.coveredAreaM2 || file.area_m2 ? 'per_m2' : 'manual'));
     setEditBuiltArea(String(file.estimatedBudget?.builtArea ?? file.coveredAreaM2 ?? file.area_m2 ?? ''));
@@ -259,7 +263,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
     const manualNum = Math.round(Number(editBudgetCost) || 0);
     const cost = editBudgetMode === 'per_m2' ? Math.round(areaNum * cpm2Num) : manualNum;
     const pct = Number(editFeePct);
-    if (cost <= 0 || isNaN(pct) || pct < 0 || pct > 100) {
+    if (cost <= 0 || (feeField === 'editable' && (isNaN(pct) || pct < 0 || pct > 100))) {
       toast.error(isFr ? 'Valeurs invalides' : 'قيم الميزانية أو النسبة غير صالحة');
       return;
     }
@@ -270,7 +274,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
         estimatedCost: editBudgetMode === 'manual' ? manualNum : undefined,
         builtArea: editBudgetMode === 'per_m2' ? areaNum : undefined,
         estimatedCostPerM2: editBudgetMode === 'per_m2' ? cpm2Num : undefined,
-        supervisionFeePercent: pct,
+        supervisionFeePercent: feeField === 'editable' ? pct : undefined,
         percentageBasis: 'actual_expenses',
         reason: editReason.trim() || undefined,
       });
@@ -896,6 +900,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
             onManualBudgetChange={setEditBudgetCost}
             feePercent={editFeePct}
             onFeePercentChange={setEditFeePct}
+            feeField={feeField}
             required
           />
           <Field label={t.fileDetail.estimateEditReasonLabel} htmlFor="fund-edit-reason">

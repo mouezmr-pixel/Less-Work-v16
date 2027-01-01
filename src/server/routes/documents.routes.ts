@@ -13,6 +13,8 @@ import {
 import { AuthenticatedRequest, authMiddleware, requireStaff, requireStaffWrite, sendDocumentBinary } from './shared.ts';
 
 import { documentScopeGuard } from '../access.ts';
+import { buildSituationSnapshot } from '../situations.ts';
+import { getAlgeriaTodayIso } from '../../utils/money.ts';
 export function registerDocumentsRoutes(app: Express): void {
   app.use('/api/documents/:id', authMiddleware, documentScopeGuard);
 
@@ -74,6 +76,11 @@ export function registerDocumentsRoutes(app: Express): void {
         uploadedBy: req.user?.displayName || 'المستخدم',
         createdAt: new Date().toISOString(),
       };
+
+      // A situation states the fee on the day it is issued, whatever is recorded afterwards
+      if (newDoc.docType === 'situation') {
+        newDoc.situationSnapshot = buildSituationSnapshot(file, data, getAlgeriaTodayIso());
+      }
 
       data.documents.unshift(newDoc);
       db.save();
@@ -148,7 +155,6 @@ export function registerDocumentsRoutes(app: Express): void {
         if (typeof title !== 'string' || title.trim().length < 1 || title.trim().length > 200) {
           return res.status(400).json({ error: 'عنوان الوثيقة يجب أن يكون بين 1 و 200 حرف' });
         }
-        doc.title = title.trim();
       }
 
       const parsed = parseAndValidateUploadedDocument({ fileName, mimeType, fileDataUrl, contentBase64 });
@@ -166,6 +172,7 @@ export function registerDocumentsRoutes(app: Express): void {
         return res.status(503).json({ error: 'تعذر حفظ الملف البديل في مخزن الملفات، أعد المحاولة' });
       }
 
+      if (title !== undefined) doc.title = title.trim();
       doc.fileName = parsed.value.fileName;
       doc.fileSize = parsed.value.fileSize;
       doc.fileSizeBytes = parsed.value.fileSizeBytes;

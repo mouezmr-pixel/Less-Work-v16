@@ -9,7 +9,7 @@ import {
   signReceiptUrl,
   verifyReceiptSignature,
 } from '../blobstore/index.ts';
-import { toMinorUnits, isValidIsoDate, getAlgeriaTodayIso } from '../../utils/money.ts';
+import { toMinorUnits, validateMovementDate, getAlgeriaTodayIso } from '../../utils/money.ts';
 import { Worker, FundEntry, WorkerTrade } from '../../types/index.ts';
 import {
   computeFundSummary,
@@ -23,11 +23,13 @@ import {
   normalizeChapterCode,
   resolveFundEntryChapter,
   resolveFundEntryCostType,
+  WORKER_TRADES,
+  STORE_CATEGORIES,
 } from '../../utils/fund.ts';
 import { formatMoneyLTR } from '../../utils/format.ts';
 import { AuthenticatedRequest, authMiddleware, requireRoles, readIdempotencyKey, confirmDurable } from './shared.ts';
 import { fundChangeError, depositLeavesDeficit, ownerRefundable, lockedFileError } from '../fundGuards.ts';
-import { isProjectFundEnabled } from '../../utils/rules.ts';
+import { hasOpenFund } from '../../utils/rules.ts';
 
 /** Stores a receipt image (validated data URL) in the blob store and returns its key and MIME type. */
 async function storeReceiptPhoto(entryId: string, dataUrl: string): Promise<{ key: string; mime: string }> {
@@ -59,6 +61,8 @@ function withdrawalError(entries: FundEntry[], file: any, amount: number): strin
   const max = Math.max(0, Math.min(x.accruedOfficeFee - x.withdrawnOfficeFee, x.actualCashInFund));
   return amount > max ? `المبلغ يتجاوز المتاح للسحب: ${formatMoneyLTR(max)}` : null;
 }
+
+const VALID_TRADES = [...WORKER_TRADES, ...STORE_CATEGORIES] as WorkerTrade[];
 
 export function registerFundRoutes(app: Express): void {
   // =============================================================
@@ -144,7 +148,7 @@ export function registerFundRoutes(app: Express): void {
       const data = db.get();
       const file = data.files.find((f) => f.id === req.params.id);
       if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
-      if (!isProjectFundEnabled(file) && (file.kind !== 'workshop' || file.projectFundEnabled === false)) {
+      if (!hasOpenFund(file)) {
         return res.status(400).json({ error: 'صندوق الورشة غير مفعّل على هذا الملف' });
       }
       const locked = lockedFileError(file);
@@ -166,9 +170,8 @@ export function registerFundRoutes(app: Express): void {
       if (!date || !description || typeof description !== 'string' || !description.trim()) {
         return res.status(400).json({ error: 'تاريخ ووصف الدفعة مطلوبان' });
       }
-      if (!isValidIsoDate(date)) {
-        return res.status(400).json({ error: 'تاريخ الدفعة غير صالح (YYYY-MM-DD)' });
-      }
+      const dateError = validateMovementDate(date).error;
+      if (dateError) return res.status(400).json({ error: dateError });
 
       const newEntry: FundEntry = {
         id: `fund-dep-${crypto.randomUUID()}-${crypto.randomBytes(4).toString('hex')}`,
@@ -233,9 +236,8 @@ export function registerFundRoutes(app: Express): void {
       if (!date || !description || typeof description !== 'string' || !description.trim()) {
         return res.status(400).json({ error: 'تاريخ ووصف إرجاع الفائض للمالك مطلوبان' });
       }
-      if (!isValidIsoDate(date)) {
-        return res.status(400).json({ error: 'تاريخ الإرجاع غير صالح (YYYY-MM-DD)' });
-      }
+      const dateError = validateMovementDate(date).error;
+      if (dateError) return res.status(400).json({ error: dateError });
 
       const fileEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
       const summaryBefore = computeFundSummary(fileEntries, { file, monthCountingMethod: data.settings.monthCountingMethod });
@@ -304,9 +306,8 @@ export function registerFundRoutes(app: Express): void {
       if (!date || !description || typeof description !== 'string' || !description.trim()) {
         return res.status(400).json({ error: 'تاريخ ووصف اقتطاع أتعاب المكتب مطلوبان' });
       }
-      if (!isValidIsoDate(date)) {
-        return res.status(400).json({ error: 'تاريخ الاقتطاع غير صالح (YYYY-MM-DD)' });
-      }
+      const dateError = validateMovementDate(date).error;
+      if (dateError) return res.status(400).json({ error: dateError });
 
       const tooMuch = withdrawalError((data.fundEntries || []).filter((e) => e.fileId === file.id), file, amountMinor);
       if (tooMuch) return res.status(400).json({ error: tooMuch });
@@ -427,6 +428,9 @@ export function registerFundRoutes(app: Express): void {
 
       const fileEntries = resolveFundEntries((data.fundEntries || []).filter((e) => e.fileId === file.id));
 
+      if (!hasOpenFund(file)) {
+        return res.status(400).json({ error: 'صندوق الورشة غير مفعّل على هذا الملف' });
+      }
       if (!settlementOfEntryId) {
         const locked = lockedFileError(file);
         if (locked) return res.status(400).json({ error: locked });
@@ -453,9 +457,8 @@ export function registerFundRoutes(app: Express): void {
             error: `مبلغ التسديد (${formatMoneyLTR(amountMinor)}) يتجاوز المتبقي في الذمة (${formatMoneyLTR(debtInfo.remainingOnCommitment)})`,
           });
         }
-        if (!workerId && parentEntry.workerId) {
-          workerId = parentEntry.workerId;
-        }
+        // The settlement is paid to whoever the debt is owed to
+        if (parentEntry.workerId) workerId = parentEntry.workerId;
       } else if (isCreditPurchase) {
         if (type !== 'expense') {
           return res.status(400).json({ error: 'الشراء/الاتفاق بالآجل متاح للمصاريف فقط' });
@@ -475,9 +478,8 @@ export function registerFundRoutes(app: Express): void {
       if (!date || !description || typeof description !== 'string' || !description.trim()) {
         return res.status(400).json({ error: 'تاريخ ووصف الحركة مطلوبان' });
       }
-      if (!isValidIsoDate(date)) {
-        return res.status(400).json({ error: 'تاريخ الحركة غير صالح (YYYY-MM-DD)' });
-      }
+      const dateError = validateMovementDate(date).error;
+      if (dateError) return res.status(400).json({ error: dateError });
       if (!isValidReceiptPhoto(receiptPhotoUrl)) {
         return res.status(400).json({ error: 'صورة الوصل غير صالحة (jpeg/png/webp حتى ~500KB)' });
       }
@@ -528,10 +530,6 @@ export function registerFundRoutes(app: Express): void {
         workerId,
       });
 
-      if (category === 'materials' && (!voucherNo || !voucherNo.trim())) {
-        voucherNo = getNextVoucherNo(fileEntries);
-      }
-
       // Server-computed exceedsFund
       let exceedsFund = false;
       if (type === 'expense') {
@@ -548,6 +546,19 @@ export function registerFundRoutes(app: Express): void {
           console.error('[fund] Failed to store receipt image:', err);
           return res.status(503).json({ error: 'تعذر حفظ صورة الوصل في مخزن الملفات، أعد المحاولة' });
         }
+      }
+
+      // Storing the photo takes time: another request may have been recorded meanwhile. From here to the
+      // insertion nothing waits, so a repeated key and the next voucher number are checked reliably.
+      if (idem.key) {
+        const existing = (data.fundEntries || []).find((e) => e.fileId === file.id && e.idempotencyKey === idem.key);
+        if (existing) {
+          if (storedReceipt) await getBlobStore().delete(storedReceipt.key).catch(() => undefined);
+          return res.status(200).json(presentFundEntry(existing));
+        }
+      }
+      if (category === 'materials' && (!voucherNo || !voucherNo.trim())) {
+        voucherNo = getNextVoucherNo((data.fundEntries || []).filter((e) => e.fileId === file.id));
       }
 
       const newEntry: FundEntry = {
@@ -719,9 +730,8 @@ export function registerFundRoutes(app: Express): void {
       if (!cleanDate || !cleanDesc) {
         return res.status(400).json({ error: 'تاريخ ووصف الحركة المصححة مطلوبان' });
       }
-      if (!isValidIsoDate(cleanDate)) {
-        return res.status(400).json({ error: 'تاريخ الحركة المصححة غير صالح (YYYY-MM-DD)' });
-      }
+      const dateError = validateMovementDate(cleanDate).error;
+      if (dateError) return res.status(400).json({ error: dateError });
       if (!isValidReceiptPhoto(receiptPhotoUrl)) {
         return res.status(400).json({ error: 'صورة الوصل غير صالحة (jpeg/png/webp حتى ~500KB)' });
       }
@@ -1038,29 +1048,13 @@ export function registerFundRoutes(app: Express): void {
       const data = db.get();
       const { name, trade, customSpecialty, phone, notes, partyType } = req.body;
 
-      if (!name || !name.trim()) {
+      if (typeof name !== 'string' || !name.trim()) {
         return res.status(400).json({ error: 'اسم الحرفي مطلوب' });
       }
-      const validTrades: WorkerTrade[] = [
-        'mason',
-        'plasterer',
-        'electrician',
-        'plumber',
-        'painter',
-        'carpenter',
-        'other',
-        'store_heavy_materials',
-        'store_steel',
-        'store_hardware',
-        'store_ceramics',
-        'store_plumbing',
-        'store_electrical',
-        'store_paint_decor',
-        'store_wood_alu_pvc',
-        'store_equipment_rental',
-        'store_other',
-      ];
-      if (!trade || !validTrades.includes(trade)) {
+      if ([phone, notes].some((v) => v !== undefined && v !== null && typeof v !== 'string')) {
+        return res.status(400).json({ error: 'رقم الهاتف أو الملاحظات غير صالحة' });
+      }
+      if (!trade || !VALID_TRADES.includes(trade)) {
         return res.status(400).json({ error: 'التخصص / النشاط غير صالح' });
       }
 
@@ -1109,6 +1103,15 @@ export function registerFundRoutes(app: Express): void {
       if (!worker) return res.status(404).json({ error: 'الحرفي غير موجود' });
 
       const { name, trade, customSpecialty, phone, notes, isActive, partyType } = req.body;
+      if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
+        return res.status(400).json({ error: 'اسم الحرفي مطلوب' });
+      }
+      if (trade !== undefined && !VALID_TRADES.includes(trade)) {
+        return res.status(400).json({ error: 'التخصص / النشاط غير صالح' });
+      }
+      if ([phone, notes].some((v) => v !== undefined && v !== null && typeof v !== 'string')) {
+        return res.status(400).json({ error: 'رقم الهاتف أو الملاحظات غير صالحة' });
+      }
       if (name !== undefined) worker.name = name.trim();
       if (partyType === 'store' || partyType === 'craftsman') worker.partyType = partyType;
       if (trade !== undefined) worker.trade = trade;
@@ -1116,8 +1119,8 @@ export function registerFundRoutes(app: Express): void {
         worker.customSpecialty =
           typeof customSpecialty === 'string' ? customSpecialty.trim() || undefined : undefined;
       }
-      if (phone !== undefined) worker.phone = phone.trim();
-      if (notes !== undefined) worker.notes = notes.trim() || undefined;
+      if (phone !== undefined) worker.phone = (phone ?? '').trim();
+      if (notes !== undefined) worker.notes = notes?.trim() || undefined;
       if (isActive !== undefined) worker.isActive = Boolean(isActive);
 
       db.save();
