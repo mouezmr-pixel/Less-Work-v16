@@ -1,8 +1,8 @@
 import type { Express } from 'express';
 import { Response } from 'express';
 import { db } from '../db.ts';
-import { computeFileBalance, getAlgeriaTodayIso } from '../../utils/money.ts';
-import { isOfficeAccountEnabled, isUnagreedQuote } from '../../utils/rules.ts';
+import { getAlgeriaTodayIso } from '../../utils/money.ts';
+import { computeFileObligations, isOfficeAccountEnabled, isUnagreedQuote } from '../../utils/rules.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { computeMarketingAnalytics } from '../../utils/marketing.ts';
 import { computeProjectsOverview, computeStaffTeamStats, computeProfitabilityAnalytics } from '../../utils/pm.ts';
@@ -33,11 +33,16 @@ export function registerReportsRoutes(app: Express): void {
     // Compute receivables & payment due alerts across active (non-archived) files if role allows
     let totalDue = 0;
     let totalPaid = 0;
+    let refundsDue = 0;
     const paymentDueAlerts: any[] = [];
     if (canSeeFinance) {
+      // Every file counts here: money owed to a client does not vanish with a closed or cancelled file
+      for (const file of scopedFiles) {
+        refundsDue += computeFileObligations(file, data.transactions.filter((t) => t.fileId === file.id)).overpaidAmount;
+      }
       for (const file of activeFiles) {
         const fTxs = data.transactions.filter((t) => t.fileId === file.id);
-        const b = computeFileBalance(file.fee_total, fTxs);
+        const b = computeFileObligations(file, fTxs);
         totalPaid += b.totalPaid;
         // Same definition as the receivables of the treasury
         if (!isOfficeAccountEnabled(file) || isUnagreedQuote(file, b.totalPaid)) continue;
@@ -80,6 +85,7 @@ export function registerReportsRoutes(app: Express): void {
       leadsCount: leads.length,
       totalDueMinor: canSeeFinance ? totalDue : null,
       totalPaidMinor: canSeeFinance ? totalPaid : null,
+      refundsDueMinor: canSeeFinance ? refundsDue : null,
       paymentDueAlerts,
       lateFiles: lateFiles.map((f) => {
         const c = data.clients.find((cli) => cli.id === f.clientId);

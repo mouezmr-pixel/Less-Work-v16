@@ -3,8 +3,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { computeFundSummary, resolveFundEntries } from '../src/utils/fund.ts';
-import { computeFileBalance } from '../src/utils/money.ts';
-import { isProjectFundEnabled } from '../src/utils/rules.ts';
+import { computeFileObligations, isProjectFundEnabled } from '../src/utils/rules.ts';
 
 const path = process.argv[2];
 if (!path) {
@@ -34,9 +33,13 @@ for (const file of data.files || []) {
   if (last && Number(last.newArea) !== Number(file.area_m2)) {
     report(file.code, `ملحق معتمد (مساحة ${last.newArea}) لا يطابق الملف (مساحة ${file.area_m2})`);
   }
-  const balance = computeFileBalance(file.fee_total, (data.transactions || []).filter((t: any) => t.fileId === file.id));
-  if (Number(file.fee_total) > 0 && balance.overpaidAmount > 0) {
-    report(file.code, `المقبوض يتجاوز الأتعاب بـ ${balance.overpaidAmount}`);
+  const balance = computeFileObligations(file, (data.transactions || []).filter((t: any) => t.fileId === file.id));
+  if (balance.overpaidAmount > 0) {
+    const state = file.status === 'closed' ? '، والملف مغلق' : file.officeAccountEnabled === false ? '، وحساب المكتب معطّل' : '';
+    report(file.code, `استرداد مستحق للزبون: ${balance.overpaidAmount} (الأتعاب ${balance.agreedFee}، المحتفظ به ${balance.totalPaid}${state})`);
+  }
+  if (balance.settlementStatus === 'undefined_fee') {
+    report(file.code, `مقبوض ${balance.totalPaid} دون أتعاب محددة: لا يمكن معرفة من المدين. حدّد الأتعاب`);
   }
 
   if (!isProjectFundEnabled(file)) continue;

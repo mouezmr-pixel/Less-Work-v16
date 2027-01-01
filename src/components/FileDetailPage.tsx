@@ -77,7 +77,8 @@ export const FileDetailPage: React.FC<FileDetailPageProps> = ({
 
   const isViewer = currentUser?.role === 'viewer';
 
-  const showOfficeTab = Boolean(canSeeFinance && isOfficeAccountEnabled(file));
+  // Money owed to the client keeps the tab open even if the office account was switched off: it is where to refund it
+  const showOfficeTab = Boolean(canSeeFinance && (isOfficeAccountEnabled(file) || balance.overpaidAmount > 0));
   const isFundAllowed =
     currentUser?.role === 'manager' ||
     currentUser?.role === 'finance' ||
@@ -133,12 +134,16 @@ export const FileDetailPage: React.FC<FileDetailPageProps> = ({
     const precheck = validateFileCanClose(
       balance.remainingBalance,
       file.qualityChecklist,
-      openTasksCount
+      openTasksCount,
+      balance.overpaidAmount
     );
     if (lang === 'fr') {
       const frReasons: string[] = [];
       if (balance.remainingBalance > 0) {
         frReasons.push(`Solde honoraires impayé : ${formatMoney(balance.remainingBalance, true, 'fr')}`);
+      }
+      if (balance.overpaidAmount > 0) {
+        frReasons.push(`Remboursement dû au client : ${formatMoney(balance.overpaidAmount, true, 'fr')}`);
       }
       const uncompletedQ = (file.qualityChecklist || []).filter((q) => !q.isCompleted).length;
       if (uncompletedQ > 0) {
@@ -438,6 +443,14 @@ export const FileDetailPage: React.FC<FileDetailPageProps> = ({
               placeholder={t.fileDetail.cancelNotePlaceholder}
             />
           </Field>
+
+          {balance.overpaidAmount > 0 && (
+            <p className="p-3 rounded-lg border border-[var(--info-line)] bg-[var(--info-bg)] text-xs text-[var(--info)] leading-relaxed">
+              {lang === 'fr'
+                ? `Le cabinet doit ${formatMoney(balance.overpaidAmount, true, 'fr')} au client. L’annulation n’efface pas cette dette : le remboursement reste possible après.`
+                : `المكتب مدين للزبون بـ ${formatMoney(balance.overpaidAmount, true, 'ar')}. الإلغاء لا يُسقط هذا الدين، ويمكن إرجاعه بعده.`}
+            </p>
+          )}
 
           {balance.totalPaid > 0 && balance.remainingBalance > 0 && (
             <label className="flex items-start gap-2.5 p-3 rounded-lg border border-[var(--warn-line)] bg-[var(--warn-bg)] text-xs cursor-pointer">

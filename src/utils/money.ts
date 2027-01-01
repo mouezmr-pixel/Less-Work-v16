@@ -24,6 +24,8 @@ export interface TransactionRecord {
   correctedToTransactionId?: string;
   correctedFromTransactionId?: string;
   idempotencyKey?: string; // client-generated key; a retry with the same key never creates a second record
+  /** When the entry was typed in (`date` is when the money moved). Set on refunds. */
+  recordedAt?: string;
 }
 
 /**
@@ -258,27 +260,49 @@ export function formatDA(amountMinor: number | string | undefined | null): strin
   return `${formatted} DA`;
 }
 
+/**
+ * Where a file stands between the office and its client:
+ * - `client_due`: the client still owes the office.
+ * - `refund_due`: the office holds more than its fee and owes the difference to the client.
+ * - `settled`: something was agreed or paid, and nobody owes anything.
+ * - `undefined_fee`: money was received but no fee was ever set, so no debt can be stated either way.
+ * - `none`: no fee and no money.
+ */
+export type SettlementStatus = 'none' | 'undefined_fee' | 'client_due' | 'refund_due' | 'settled';
+
 export interface BalanceSummary {
   agreedFee: number;
+  /** What the client has to pay in total. `null` = no fee was ever set, which is not a fee of 0. */
+  amountDue: number | null;
   totalInvoiced: number;
+  /** Received minus refunded: the client's money the office holds. */
   totalPaid: number;
+  /** Given back so far. */
+  refundedAmount: number;
   writtenOffAmount: number;
   hasBadDebtWriteOff: boolean;
+  /** The client's debt to the office. Never positive together with `overpaidAmount`. */
   remainingBalance: number;
+  /** The office's debt to the client, and the most that can be refunded. */
   overpaidAmount: number;
   reversalsCount: number;
+  settlementStatus: SettlementStatus;
+  /** True only when nobody owes anything: a file with money to give back is not settled. */
   isFullySettled: boolean;
 }
 
 /**
  * Calculates current balance exclusively from agreed fee and append-only transactions.
  * Never allows direct manual editing of balances.
+ *
+ * For a file, use `computeFileObligations` (rules.ts), which also knows what a cancellation waives.
  */
 export function computeFileBalance(
   agreedFeeMinor: number | null | undefined,
   transactions: TransactionRecord[] = []
 ): BalanceSummary {
-  const fee = typeof agreedFeeMinor === 'number' && agreedFeeMinor > 0 ? agreedFeeMinor : 0;
+  const feeIsSet = typeof agreedFeeMinor === 'number' && !isNaN(agreedFeeMinor);
+  const fee = feeIsSet ? Math.max(0, agreedFeeMinor) : 0;
   // Set of transaction IDs that have been reversed
   const reversedIds = new Set<string>();
   let reversalsCount = 0;
@@ -291,7 +315,8 @@ export function computeFileBalance(
   }
 
   let totalInvoiced = 0;
-  let totalPaid = 0;
+  let received = 0;
+  let refundedAmount = 0;
   let writtenOffAmount = 0;
   let hasBadDebtWriteOff = false;
 
@@ -304,9 +329,9 @@ export function computeFileBalance(
     if (t.type === 'invoice') {
       totalInvoiced += t.amountMinor;
     } else if (t.type === 'payment') {
-      totalPaid += t.amountMinor;
+      received += t.amountMinor;
     } else if (t.type === 'refund') {
-      totalPaid -= t.amountMinor; // money returned to the client
+      refundedAmount += t.amountMinor;
     } else if (t.type === 'write_off') {
       writtenOffAmount += t.amountMinor;
       if (t.settlementKind === 'bad_debt') {
@@ -315,20 +340,68 @@ export function computeFileBalance(
     }
   }
 
-  // Base liability is the agreedFee (or totalInvoiced if higher)
-  const effectiveLiability = fee > 0 ? fee : totalInvoiced;
-  const remaining = Math.max(0, effectiveLiability - totalPaid - writtenOffAmount);
-  const overpaidAmount = effectiveLiability > 0 ? Math.max(0, totalPaid - effectiveLiability) : 0;
+  const totalPaid = received - refundedAmount;
+  // An agreed fee decides, and 0 is an agreed fee. Old invoices only speak when no fee was ever set.
+  const amountDue = feeIsSet ? fee : totalInvoiced > 0 ? totalInvoiced : null;
+  const remainingBalance = amountDue === null ? 0 : Math.max(0, amountDue - totalPaid - writtenOffAmount);
+  const overpaidAmount = amountDue === null ? 0 : Math.max(0, totalPaid - amountDue);
+
+  const settlementStatus: SettlementStatus =
+    remainingBalance > 0
+      ? 'client_due'
+      : overpaidAmount > 0
+        ? 'refund_due'
+        : amountDue === null && totalPaid > 0
+          ? 'undefined_fee'
+          : (amountDue ?? 0) > 0 || received > 0
+            ? 'settled'
+            : 'none';
 
   return {
     agreedFee: fee,
+    amountDue,
     totalInvoiced,
     totalPaid,
+    refundedAmount,
     writtenOffAmount,
     hasBadDebtWriteOff,
-    remainingBalance: remaining,
+    remainingBalance,
     overpaidAmount,
     reversalsCount,
-    isFullySettled: fee > 0 ? remaining <= 0 : totalPaid > 0 && remaining <= 0,
+    settlementStatus,
+    isFullySettled: settlementStatus === 'settled',
   };
+}
+
+/** Payments and refunds that still count, oldest first; on the same day money comes in before it goes out. */
+function cashMovements(transactions: TransactionRecord[]): { id: string; date: string; signed: number }[] {
+  const reversedIds = new Set(transactions.filter((t) => t.type === 'reversal').map((t) => t.reversalOfTransactionId));
+  return transactions
+    .filter((t) => (t.type === 'payment' || t.type === 'refund') && !reversedIds.has(t.id))
+    .map((t) => ({ id: t.id, date: t.date, signed: t.type === 'refund' ? -t.amountMinor : t.amountMinor }))
+    .sort((a, b) => a.date.localeCompare(b.date) || Math.sign(b.signed) - Math.sign(a.signed));
+}
+
+/**
+ * The most a refund dated `date` can give back: the client's money held that day, minus what later refunds already
+ * took from it. Without this a refund could be dated before the payment it returns and leave a period in the red.
+ */
+export function refundableCashOn(transactions: TransactionRecord[], date: string): number {
+  let held = 0;
+  let lowest: number | null = null;
+  for (const m of cashMovements(transactions)) {
+    if (m.date > date) lowest = Math.min(lowest ?? held, held);
+    held += m.signed;
+  }
+  return Math.max(0, Math.min(lowest ?? held, held));
+}
+
+/** The client's money the office held just before this payment was received (refunds deducted). */
+export function cashHeldBefore(transactions: TransactionRecord[], paymentId: string): number {
+  let held = 0;
+  for (const m of cashMovements(transactions)) {
+    if (m.id === paymentId) return held;
+    held += m.signed;
+  }
+  return held;
 }

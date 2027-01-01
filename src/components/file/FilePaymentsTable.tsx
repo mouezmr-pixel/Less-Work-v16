@@ -77,8 +77,36 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
   const currentNumericAmount = Number(payAmount) || 0;
   const remainingBefore = balance?.remainingBalance ?? 0;
   const liveRemainingAfter = Math.max(0, remainingBefore - currentNumericAmount);
-  // Mirrors the server rule: with an agreed fee, a payment cannot exceed the remaining balance
-  const exceedsRemaining = (balance?.agreedFee ?? 0) > 0 && currentNumericAmount > remainingBefore;
+  // Mirrors the server rule: once the fee is known, 0 included, a payment cannot exceed the remaining balance
+  const exceedsRemaining = (balance?.amountDue ?? null) !== null && currentNumericAmount > remainingBefore;
+
+  const entryTag = (tx: TransactionRecord) => {
+    if (tx.type === 'reversal') return <Tag variant="bad">{t.fileDetail.reversedTag}</Tag>;
+    if (tx.type === 'refund') return <Tag variant="warn">{isFr ? 'Remboursement' : 'إرجاع للزبون'}</Tag>;
+    if (tx.type === 'write_off') {
+      return tx.settlementKind === 'bad_debt' ? (
+        <Tag variant="bad">{isFr ? 'Créance irrécouvrable' : 'دين متعذر التحصيل'}</Tag>
+      ) : (
+        <Tag variant="warn">{isFr ? 'Abandon / Remise finale' : 'إعفاء / تسوية بالتراضي'}</Tag>
+      );
+    }
+    return (
+      <Tag variant="ok" withCheck>
+        {isFr ? 'Encaissement reçu' : 'دفعة مقبوضة'}
+      </Tag>
+    );
+  };
+  // Money given back leaves the office: it reads as a negative amount, like its line in the treasury.
+  // A reversal has the opposite sign of the entry it cancels, so a cancelled refund puts the money back.
+  const signedAmount = (tx: TransactionRecord): number => {
+    if (tx.type === 'refund') return -Math.abs(tx.amountMinor);
+    if (tx.type !== 'reversal') return tx.amountMinor;
+    const cancelled = transactions.find((x) => x.id === tx.reversalOfTransactionId);
+    return cancelled?.type === 'refund' ? Math.abs(tx.amountMinor) : -Math.abs(tx.amountMinor);
+  };
+  // A receipt is proof that money changed hands; only a payment can be corrected
+  const canPrint = (tx: TransactionRecord) => canPrintReceipt && (tx.type === 'payment' || tx.type === 'refund');
+  const canCorrect = (tx: TransactionRecord) => canPrintReceipt && tx.type === 'payment';
 
   const openPaymentModal = () => {
     setPayAmount('');
@@ -250,13 +278,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {isReversal ? (
-                    <Tag variant="bad">{t.fileDetail.reversedTag}</Tag>
-                  ) : (
-                    <Tag variant="ok" withCheck>
-                      {isFr ? 'Encaissement reçu' : 'دفعة مقبوضة'}
-                    </Tag>
-                  )}
+                  {entryTag(tx)}
                   {tx.correctedFromTransactionId && (
                     <Tag variant="info">{t.fileDetail.correctedBadge}</Tag>
                   )}
@@ -264,10 +286,10 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
                 <span className="font-mono tabular-nums font-bold text-sm text-[var(--ink)]">
                   {isReversal ? (
                     <span className="text-[var(--bad)]">
-                      <Money amount={-Math.abs(tx.amountMinor)} />
+                      <Money amount={signedAmount(tx)} />
                     </span>
                   ) : (
-                    <Money amount={tx.amountMinor} />
+                    <Money amount={signedAmount(tx)} />
                   )}
                 </span>
               </div>
@@ -294,7 +316,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
                 </span>
                 {!isReversal && !isReversed ? (
                   <div className="flex items-center gap-3">
-                    {canPrintReceipt && (
+                    {canPrint(tx) && (
                       <button
                         type="button"
                         onClick={() => navigate(`/files/${file.id}/payments/${tx.id}/print`)}
@@ -304,7 +326,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
                         <span>{t.fileDetail.printReceiptBtn}</span>
                       </button>
                     )}
-                    {canPrintReceipt && (
+                    {canCorrect(tx) && (
                       <button
                         type="button"
                         onClick={() => openCorrectModal(tx)}
@@ -377,25 +399,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {isReversal ? (
-                        <Tag variant="bad">{t.fileDetail.reversedTag}</Tag>
-                      ) : tx.type === 'refund' ? (
-                        <Tag variant="warn">{isFr ? 'Remboursement' : 'إرجاع للزبون'}</Tag>
-                      ) : tx.type === 'write_off' ? (
-                        <Tag variant={tx.settlementKind === 'bad_debt' ? 'bad' : 'warn'}>
-                          {tx.settlementKind === 'bad_debt'
-                            ? isFr
-                              ? 'Créance irrécouvrable'
-                              : 'دين متعذر التحصيل'
-                            : isFr
-                            ? 'Abandon / Remise finale'
-                            : 'إعفاء / تسوية بالتراضي'}
-                        </Tag>
-                      ) : (
-                        <Tag variant="ok" withCheck>
-                          {isFr ? 'Encaissement reçu' : 'دفعة مقبوضة'}
-                        </Tag>
-                      )}
+                      {entryTag(tx)}
                       {tx.correctedFromTransactionId && (
                         <Tag variant="info">{t.fileDetail.correctedBadge}</Tag>
                       )}
@@ -416,11 +420,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
                     )}
                   </TableCell>
                   <TableCell numeric className="font-bold">
-                    {isReversal ? (
-                      <Money amount={-Math.abs(tx.amountMinor)} />
-                    ) : (
-                      <Money amount={tx.amountMinor} />
-                    )}
+                    <Money amount={signedAmount(tx)} />
                   </TableCell>
                   <TableCell className="text-xs text-[var(--mute)] max-w-xs truncate">
                     {tx.notes || tx.reversalReason || '—'}
@@ -431,13 +431,17 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
                       <ActionMenu
                         triggerLabel={`${t.common.actions} ${tx.referenceNo || ''}`}
                         items={[
-                          ...(canPrintReceipt
+                          ...(canPrint(tx)
                             ? [
                                 {
                                   label: t.fileDetail.printReceiptBtn,
                                   icon: <Printer className="w-4 h-4" weight="regular" />,
                                   onClick: () => navigate(`/files/${file.id}/payments/${tx.id}/print`),
                                 },
+                              ]
+                            : []),
+                          ...(canCorrect(tx)
+                            ? [
                                 {
                                   label: t.fileDetail.correctEntryBtn,
                                   icon: <PencilSimple className="w-4 h-4" weight="regular" />,
@@ -448,7 +452,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
                           {
                             label: t.fileDetail.reverseBtn,
                             tone: 'danger',
-                            separatorBefore: canPrintReceipt,
+                            separatorBefore: canPrint(tx),
                             onClick: () => setReversalTargetId(tx.id),
                           },
                         ]}

@@ -1,3 +1,5 @@
+import type { SettlementStatus } from '../utils/money.ts';
+
 export type CurrencyDisplayUnit = 'dzd' | 'centime';
 
 export type UserRole = 'manager' | 'architect' | 'workshop_lead' | 'finance' | 'viewer' | 'client';
@@ -590,6 +592,8 @@ export interface ClientFileDetailData {
     agreedFee: number;
     paid: number;
     remaining: number;
+    refundDue: number;
+    settlementStatus: SettlementStatus;
     paymentDueDate?: string;
     paymentDueStatus?: string;
     paymentDueLabel?: string;
@@ -912,7 +916,7 @@ export interface OfficeOperatingExpense {
 export interface TreasuryIncomeItem {
   id: string;
   date: string;
-  source: 'study_payment' | 'workshop_withdrawal';
+  source: 'study_payment' | 'study_refund' | 'workshop_withdrawal';
   fileId: string;
   fileCode: string;
   fileTitle: string;
@@ -959,6 +963,19 @@ export interface TreasuryFrozenDisputeItem {
   workshopDeferredFee?: number;
   disputedAt?: string;
   reason?: string;
+}
+
+/** A client whose money the office has to give back. */
+export interface TreasuryClientRefundItem {
+  fileId: string;
+  fileCode: string;
+  fileTitle: string;
+  clientId: string;
+  clientName: string;
+  status: FileStatus;
+  agreedFee: number;
+  totalPaid: number;
+  refundDue: number;
 }
 
 export interface TreasuryTvaFileSummary {
@@ -1017,6 +1034,9 @@ export interface TreasuryOverview {
     frozenDisputeCount: number;
     frozenDisputeFiles: TreasuryFrozenDisputeItem[];
     historicalBadDebtTotal: number;
+    /** What the office owes its clients. Never deducted from the claims above. */
+    clientRefundsDue: number;
+    clientRefundFiles: TreasuryClientRefundItem[];
   };
   tvaSummary: {
     totalContractHt: number;

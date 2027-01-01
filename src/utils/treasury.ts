@@ -6,6 +6,7 @@ import {
   OfficeDirectCost,
   OfficeOperatingExpense,
   OfficeOperatingExpenseCategory,
+  TreasuryClientRefundItem,
   TreasuryDeferredWorkshopItem,
   TreasuryFrozenDisputeItem,
   TreasuryIncomeItem,
@@ -14,8 +15,8 @@ import {
   TreasuryTvaFileSummary,
 } from '../types/index.ts';
 import { computeFundSummary, isUnagreedFollowUp } from './fund.ts';
-import { computeFileBalance, roundHalfUp, TransactionRecord } from './money.ts';
-import { isCancelledFile, isOfficeAccountEnabled, isProjectFundEnabled, isUnagreedQuote } from './rules.ts';
+import { roundHalfUp, TransactionRecord } from './money.ts';
+import { computeFileObligations, isCancelledFile, isOfficeAccountEnabled, isProjectFundEnabled, isUnagreedQuote } from './rules.ts';
 
 export const OFFICE_EXPENSE_CATEGORIES: OfficeOperatingExpenseCategory[] = [
   'rent',
@@ -182,7 +183,7 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
     incomeItems.push({
       id: tx.id,
       date: tx.date,
-      source: 'study_payment',
+      source: tx.type === 'refund' ? 'study_refund' : 'study_payment',
       fileId: tx.fileId,
       fileCode: file?.code || '—',
       fileTitle: file?.title || '—',
@@ -293,15 +294,33 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
   let frozenDisputeClaims = 0;
   const frozenDisputeFiles: TreasuryFrozenDisputeItem[] = [];
 
+  // The other direction: clients' money the office has to give back. Shown apart and never deducted from what clients
+  // owe. Every file counts, whatever its status: closing, cancelling or disputing a file does not pay this debt.
+  const clientRefundFiles: TreasuryClientRefundItem[] = [];
+
   for (const file of input.files) {
     const client = clientMap.get(file.clientId);
     const clientName = client?.name || '—';
+    const bal = computeFileObligations(file, fileTxMap.get(file.id) || []);
+
+    if (bal.overpaidAmount > 0) {
+      clientRefundFiles.push({
+        fileId: file.id,
+        fileCode: file.code,
+        fileTitle: file.title,
+        clientId: file.clientId,
+        clientName,
+        status: file.status,
+        agreedFee: bal.agreedFee,
+        totalPaid: bal.totalPaid,
+        refundDue: bal.overpaidAmount,
+      });
+    }
 
     if (file.status === 'disputed') {
-      const bal = computeFileBalance(file.fee_total, fileTxMap.get(file.id) || []);
       // The claim is what is still owed today; the snapshot is only used when there is no ledger to read
       const claimAmount =
-        (file.fee_total ?? 0) > 0
+        bal.amountDue !== null
           ? bal.remainingBalance
           : Math.max(0, file.disputeRecord?.officeClaimAmountSnapshot ?? 0);
       const disputedEntries = fileFundMap.get(file.id) || [];
@@ -333,7 +352,6 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
 
     let pendingAmount = 0;
     if (isOfficeAccountEnabled(file) && file.status !== 'closed') {
-      const bal = computeFileBalance(file.fee_total, fileTxMap.get(file.id) || []);
       if (isUnagreedQuote(file, bal.totalPaid)) {
         pendingAmount += bal.remainingBalance;
       } else if (bal.remainingBalance > 0) {
@@ -395,6 +413,7 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
   pendingQuoteFiles.sort((a, b) => b.remainingBalance - a.remainingBalance);
   deferredWorkshopFiles.sort((a, b) => b.deferredOfficeFee - a.deferredOfficeFee);
   frozenDisputeFiles.sort((a, b) => b.claimAmount - a.claimAmount);
+  clientRefundFiles.sort((a, b) => b.refundDue - a.refundDue);
 
   let historicalBadDebtTotal = 0;
   for (const tx of input.transactions) {
@@ -419,7 +438,7 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
     const periodColl = periodTvaByFile.get(file.id) || { ttc: 0, tva: 0 };
     if (isCancelledFile(file) && periodColl.ttc === 0) continue;
     // Not a contract yet. Kept only when money moved in the period, so the collected columns still add up
-    const totalPaid = computeFileBalance(file.fee_total, fileTxMap.get(file.id) || []).totalPaid;
+    const totalPaid = computeFileObligations(file, fileTxMap.get(file.id) || []).totalPaid;
     if (isUnagreedQuote(file, totalPaid) && periodColl.ttc === 0) continue;
 
     const taxRate = Number(file.taxRate ?? 19);
@@ -498,6 +517,8 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
       frozenDisputeCount: frozenDisputeFiles.length,
       frozenDisputeFiles,
       historicalBadDebtTotal,
+      clientRefundsDue: clientRefundFiles.reduce((sum, r) => sum + r.refundDue, 0),
+      clientRefundFiles,
     },
     tvaSummary: {
       totalContractHt,

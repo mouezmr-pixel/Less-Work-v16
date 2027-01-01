@@ -98,7 +98,7 @@ export const tools: Tool[] = [
   tool('payments', 'record_payment', 'POST /transactions', 'Record a client payment (DZD).', 'fileId!:s amount!:n date:s referenceNo:s notes:s nextPaymentDueDate:s nextPaymentDueNote:s'),
   tool('payments', 'correct_payment', 'POST /files/:fileId/payments/:paymentId/correct', 'Correct a payment.', 'amount!:n reason!:s date:s referenceNo:s notes:s'),
   tool('payments', 'reverse_payment', 'POST /transactions/reverse', 'Cancel a payment with a reversal entry.', 'originalTransactionId!:s reversalReason!:s'),
-  tool('payments', 'refund_client', 'POST /files/:fileId/refunds', 'Refund a client overpayment.', 'amount!:n date:s notes:s'),
+  tool('payments', 'refund_client', 'POST /files/:fileId/refunds', 'Give back all or part of the money the office owes a client (balance.overpaidAmount). Does not cancel the contract; lower the fee with an addendum first if nothing is owed yet.', 'amount!:n date:s notes:s'),
   tool('payments', 'set_payment_due', 'PATCH /files/:fileId/payment-schedule', 'Set the due date of the remaining balance.', 'paymentDueDate:s paymentDueNote:s'),
   tool('payments', 'log_payment_reminder', 'POST /files/:fileId/payment-reminder-log', 'Log that the client was reminded to pay.'),
   tool('payments', 'write_off', 'POST /files/:fileId/finance/write-off', 'Write off or waive an unpaid amount.', 'amount!:n settlementKind!:bad_debt|commercial_waiver note!:s date:s'),

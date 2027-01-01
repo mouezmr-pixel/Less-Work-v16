@@ -343,9 +343,11 @@ export class DatabaseStore {
     // Step A migration
     const migratedWorkshopCodes: string[] = [];
     if (Array.isArray(this.data.files)) {
+      const withOfficeLedger = new Set((this.data.transactions || []).map((t) => t.fileId));
       for (const f of this.data.files) {
-        // A workshop file whose office account was enabled has a real, agreed office fee: never touch it
-        if (f.kind === 'workshop' && f.officeAccountEnabled !== true) {
+        // A workshop file whose office account was enabled has a real, agreed office fee: never touch it. The same when
+        // money was recorded against the fee, even if the account was switched off since: it says who owes whom.
+        if (f.kind === 'workshop' && f.officeAccountEnabled !== true && !withOfficeLedger.has(f.id)) {
           const isPercentageOrMonthly =
             f.pricingMode === 'percentage' ||
             f.pricingMode === 'monthly' ||

@@ -17,6 +17,8 @@ import { Dialog } from '../ui/Dialog.tsx';
 import { Field, Input, Select } from '../ui/Field.tsx';
 import { FilePaymentsTable } from './FilePaymentsTable.tsx';
 import { FileAddendaSection } from './FileAddendaSection.tsx';
+import { RefundDialog } from './RefundDialog.tsx';
+import { SettlementTag } from '../ui/SettlementTag.tsx';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
 
 interface FileMoneyTabProps {
@@ -46,6 +48,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
   const isFr = lang === 'fr';
   const toast = useToast();
   const [showAddendumModal, setShowAddendumModal] = useState(false);
+  const [showRefundModal, setShowRefundModal] = useState(false);
   const [dueDateInput, setDueDateInput] = useState(file.paymentDueDate || '');
   const [dueNoteInput, setDueNoteInput] = useState(file.paymentDueNote || '');
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
@@ -94,10 +97,13 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
 
   const isWorkshop = file.kind === 'workshop';
   const isCancelled = isCancelledFile(file);
-  const effectiveRemaining = isCancelled ? 0 : balance.remainingBalance;
+  const effectiveRemaining = balance.remainingBalance; // already 0 on a cancelled file
+  const refundDue = balance.overpaidAmount;
   const isUnagreed = isUnagreedQuote(file, balance.totalPaid);
   const showOfficeStudyCardStrip =
-    !isWorkshop || Boolean(file.officeAccountEnabled && file.fee_total !== null && file.fee_total !== undefined && file.fee_total > 0);
+    !isWorkshop ||
+    refundDue > 0 ||
+    Boolean(file.officeAccountEnabled && file.fee_total !== null && file.fee_total !== undefined && file.fee_total > 0);
 
   // Workshop live figures
   const totalReceived = file.workshopFollowUp?.ownerFundsReceived || 0;
@@ -115,7 +121,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
   const percentPaid =
     balance.agreedFee > 0
       ? Math.min(100, Math.max(0, Math.round((balance.totalPaid / balance.agreedFee) * 100)))
-      : balance.isFullySettled
+      : balance.totalPaid > 0 || balance.isFullySettled
       ? 100
       : 0;
 
@@ -378,7 +384,13 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                   <Money amount={balance.totalPaid} />
                 </div>
                 <span className="text-xs text-[var(--mute)] mt-1 block">
-                  {isFr ? 'Total des encaissements enregistrés' : 'إجمالي الدفعات الفعلية المسجلة'}
+                  {balance.refundedAmount > 0
+                    ? isFr
+                      ? 'Encaissements moins remboursements'
+                      : 'الدفعات المسجلة ناقص ما أُرجع'
+                    : isFr
+                    ? 'Total des encaissements enregistrés'
+                    : 'إجمالي الدفعات الفعلية المسجلة'}
                 </span>
               </div>
 
@@ -388,16 +400,14 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                   <span className="text-xs font-semibold text-[var(--mute)] block">
                     {t.fileDetail.moneyRemainingLabel}
                   </span>
-                  {isCancelled ? (
+                  {refundDue > 0 ? (
+                    <SettlementTag status="refund_due" />
+                  ) : isCancelled ? (
                     <Tag variant="neutral">{isFr ? 'Annulé' : 'ملغى'}</Tag>
-                  ) : balance.isFullySettled ? (
-                    <Tag variant="ok" withCheck>
-                      {isFr ? 'Soldé' : 'مسوى'}
-                    </Tag>
-                  ) : isUnagreed ? (
+                  ) : isUnagreed && effectiveRemaining > 0 ? (
                     <Tag variant="neutral">{isFr ? 'Devis non accepté' : 'مقايسة غير مقبولة'}</Tag>
                   ) : (
-                    <Tag variant="warn">{isFr ? 'Exigible' : 'مستحق'}</Tag>
+                    <SettlementTag status={balance.settlementStatus} />
                   )}
                 </div>
                 <div
@@ -408,7 +418,15 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                   <Money amount={effectiveRemaining} />
                 </div>
                 <span className="text-xs text-[var(--mute)] mt-1 block">
-                  {isCancelled
+                  {refundDue > 0
+                    ? isCancelled
+                      ? isFr
+                        ? 'Dossier annulé — le cabinet doit encore rembourser le client'
+                        : 'ملف ملغى — ما زال المكتب مدينًا للزبون'
+                      : isFr
+                      ? 'Le client ne doit rien ; le cabinet lui doit un remboursement'
+                      : 'لا دين على الزبون، والمكتب مدين له'
+                    : isCancelled
                     ? isFr
                       ? 'Dossier annulé — aucun montant dû'
                       : 'ملف ملغى — لا توجد مستحقات'
@@ -420,6 +438,10 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                       : isFr
                       ? 'Dossier soldé intégralement'
                       : 'الملف مسوى مالياً بالكامل'
+                    : effectiveRemaining <= 0
+                    ? isFr
+                      ? 'Aucun montant dû'
+                      : 'لا مستحقات على هذا الملف'
                     : isUnagreed
                     ? isFr
                       ? 'Non dû avant l’acceptation du devis'
@@ -441,27 +463,23 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
                     </Tag>
                   </div>
                 )}
-                {balance.overpaidAmount > 0 && (
-                  <div className="mt-2 pt-2 border-t border-[var(--line)] flex flex-wrap items-center gap-2">
-                    <Tag variant="warn">
-                      {isFr ? `Trop-perçu : ${balance.overpaidAmount} DA` : `زائد للزبون: ${balance.overpaidAmount} دج`}
-                    </Tag>
-                    {(currentUser?.role === 'manager' || currentUser?.role === 'finance') && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={async () => {
-                          const amount = balance.overpaidAmount;
-                          if (!window.confirm(isFr ? `Confirmer le remboursement de ${amount} DA aujourd’hui ?` : `تأكيد تسليم ${amount} دج للزبون اليوم؟`)) return;
-                          try {
-                            await api.refundClient(file.id, amount);
-                            onRefresh();
-                          } catch (err: any) {
-                            window.alert(err.message);
-                          }
-                        }}
-                      >
-                        {isFr ? 'Enregistrer le remboursement' : 'تسجيل إرجاع المبلغ'}
+                {(refundDue > 0 || balance.refundedAmount > 0) && (
+                  <div className="mt-2 pt-2 border-t border-[var(--line)] space-y-1.5 text-xs">
+                    {refundDue > 0 && (
+                      <div className="flex items-center justify-between gap-2 font-bold text-[var(--info)]">
+                        <span>{isFr ? 'Dû au client' : 'مستحق للزبون'}</span>
+                        <Money amount={refundDue} />
+                      </div>
+                    )}
+                    {balance.refundedAmount > 0 && (
+                      <div className="flex items-center justify-between gap-2 text-[var(--mute)]">
+                        <span>{isFr ? 'Déjà remboursé' : 'أُرجع للزبون'}</span>
+                        <Money amount={balance.refundedAmount} />
+                      </div>
+                    )}
+                    {refundDue > 0 && (
+                      <Button size="sm" variant="secondary" onClick={() => setShowRefundModal(true)}>
+                        {isFr ? 'Rembourser le client…' : 'إرجاع مبلغ للزبون…'}
                       </Button>
                     )}
                   </div>
@@ -625,6 +643,7 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
       <FileAddendaSection
         file={file}
         addenda={addenda}
+        balance={balance}
         currentUser={currentUser}
         onRefresh={onRefresh}
         isOpenModal={showAddendumModal}
@@ -841,6 +860,14 @@ export const FileMoneyTab: React.FC<FileMoneyTabProps> = ({
           </Field>
         </form>
       </Dialog>
+
+      <RefundDialog
+        file={file}
+        balance={balance}
+        isOpen={showRefundModal}
+        onClose={() => setShowRefundModal(false)}
+        onRefresh={onRefresh}
+      />
 
       {/* Manager-Only Write-Off / Settlement Waiver Modal */}
       <Dialog

@@ -21,6 +21,7 @@ import {
   OfficeOperatingExpenseCategory,
   OfficePaymentMethod,
   Settings,
+  TreasuryIncomeItem,
   TreasuryOverview,
   User,
 } from '../../types/index.ts';
@@ -271,6 +272,12 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
     }
   };
 
+  const sourceLabels: Record<TreasuryIncomeItem['source'], string> = {
+    study_payment: isFr ? 'Honoraires étude' : 'دفعة دراسة',
+    study_refund: isFr ? 'Remboursement client' : 'إرجاع للزبون',
+    workshop_withdrawal: isFr ? 'Prélèvement chantier' : 'اقتطاع ورشة',
+  };
+
   const handleExportCsv = () => {
     if (!overview) return;
     const rows: string[][] = [];
@@ -294,6 +301,9 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
     rows.push([isFr ? 'Total charges du cabinet' : 'إجمالي مصاريف المكتب', String(overview.outflows.totalOfficeExpenses)]);
     rows.push([isFr ? 'Résultat net réel (Hors TVA)' : 'الصافي النقدي الحقيقي (بدون TVA)', String(overview.result.netOperatingMarginHt)]);
     rows.push([isFr ? 'Solde net en caisse (TTC)' : 'الصافي الإجمالي بالصندوق', String(overview.result.netCashInBox)]);
+    if (overview.claims.clientRefundsDue > 0) {
+      rows.push([isFr ? 'Remboursements dus aux clients à ce jour' : 'مستحق للزبائن لم يُرجع (إلى اليوم)', String(overview.claims.clientRefundsDue)]);
+    }
     rows.push([]);
     rows.push([isFr ? '=== CHARGES DE FONCTIONNEMENT ===' : '=== مصاريف تسيير المكتب ===']);
     rows.push([
@@ -328,13 +338,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
     for (const inc of overview.inflows.items) {
       rows.push([
         inc.date,
-        inc.source === 'study_payment'
-          ? isFr
-            ? 'Honoraires étude'
-            : 'دفعة دراسة'
-          : isFr
-          ? 'Prélèvement chantier'
-          : 'اقتطاع ورشة',
+        sourceLabels[inc.source],
         `${inc.fileCode} - ${inc.fileTitle}`,
         inc.clientName,
         String(inc.grossAmount),
@@ -792,6 +796,45 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
               </Card>
             </div>
 
+            {/* The other direction: money the office has to give back, never deducted from the claims above */}
+            {overview.claims.clientRefundFiles.length > 0 && (
+              <Card className="p-4 space-y-3 border-[var(--info-line)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-[var(--info)]">
+                      {isFr ? 'Remboursements dus aux clients' : 'استرداد مستحق للزبائن'}
+                    </h3>
+                    <p className="text-xs text-[var(--mute)]">
+                      {isFr
+                        ? 'Argent encaissé au-delà des honoraires : encore en caisse, à rendre.'
+                        : 'مال قُبض فوق الأتعاب: ما زال في الخزينة ويجب إرجاعه.'}
+                    </p>
+                  </div>
+                  <span className="text-base font-bold text-[var(--info)] tabular-nums">
+                    <bdi dir="ltr">{fmt(overview.claims.clientRefundsDue)}</bdi>
+                  </span>
+                </div>
+                <div className="space-y-1.5 pt-2 border-t border-[var(--line)]">
+                  {overview.claims.clientRefundFiles.map((item) => (
+                    <button
+                      key={item.fileId}
+                      type="button"
+                      onClick={() => onOpenFileDetail(item.fileId)}
+                      className="w-full flex items-center justify-between gap-2 text-xs py-2.5 px-2 rounded-lg hover:bg-[var(--surface-2)] text-start"
+                    >
+                      <span className="truncate text-[var(--ink-2)]">
+                        <span className="font-mono font-semibold text-[var(--brand-text)]">{item.fileCode}</span>{' '}
+                        · {item.clientName}
+                      </span>
+                      <span className="font-semibold text-[var(--ink)] tabular-nums shrink-0">
+                        <bdi dir="ltr">{fmt(item.refundDue)}</bdi>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </Card>
+            )}
+
             {/* Row 3: Tabs */}
             <Card className="p-0 overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 border-b border-[var(--line)] bg-[var(--surface-2)]/50">
@@ -1025,14 +1068,8 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                                   {formatDate(item.date)}
                                 </td>
                                 <td className="py-2.5 px-2">
-                                  <Badge variant={item.source === 'study_payment' ? 'ok' : 'info'}>
-                                    {item.source === 'study_payment'
-                                      ? isFr
-                                        ? 'Honoraires étude'
-                                        : 'دفعة دراسة'
-                                      : isFr
-                                      ? 'Prélèvement chantier'
-                                      : 'اقتطاع ورشة'}
+                                  <Badge variant={item.source === 'study_payment' ? 'ok' : item.source === 'study_refund' ? 'warn' : 'info'}>
+                                    {sourceLabels[item.source]}
                                   </Badge>
                                 </td>
                                 <td className="py-2.5 px-2">
@@ -1239,6 +1276,13 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                 </tbody>
               </table>
             </div>
+
+            {overview.claims.clientRefundsDue > 0 && (
+              <p className="text-xs font-semibold">
+                {isFr ? 'Remboursements dus aux clients à ce jour :' : 'مستحق للزبائن لم يُرجع (إلى اليوم):'}{' '}
+                <bdi dir="ltr">{fmt(overview.claims.clientRefundsDue)}</bdi>
+              </p>
+            )}
 
             <div className="text-xs text-gray-600 pt-2 border-t border-gray-300">
               {isFr

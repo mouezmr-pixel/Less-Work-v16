@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Printer, ArrowRight, WarningCircle } from '@phosphor-icons/react';
 import { FileItem, Client, Property, Settings } from '../types/index.ts';
-import { TransactionRecord, BalanceSummary } from '../utils/money.ts';
+import { TransactionRecord, BalanceSummary, cashHeldBefore } from '../utils/money.ts';
 import { numberToArabicWordsDZD } from '../utils/tafqeet.ts';
 import { numberToFrenchWordsDZD } from '../utils/tafqeetFr.ts';
 import { Money, DateText, PhoneText, CodeText } from './ui/Format.tsx';
@@ -62,21 +62,8 @@ export const PaymentReceiptPrintPage: React.FC<PaymentReceiptPrintPageProps> = (
   );
   const isVoidOrReversed = payment.type === 'reversal' || reversedIds.has(payment.id);
 
-  // Sum active non-reversed payments chronologically prior to this receipt
-  const targetIndex = transactions.findIndex((tx) => tx.id === payment.id);
-  const targetTime = new Date(payment.date).getTime();
-
-  let previouslyPaidBeforeThis = 0;
-  for (let i = 0; i < transactions.length; i++) {
-    const tx = transactions[i];
-    if (tx.id === payment.id || tx.type !== 'payment' || reversedIds.has(tx.id)) {
-      continue;
-    }
-    const tTime = new Date(tx.date).getTime();
-    if (tTime < targetTime || (tTime === targetTime && i < targetIndex)) {
-      previouslyPaidBeforeThis += tx.amountMinor;
-    }
-  }
+  // What the office held from the client just before this receipt: refunds given back by then do not count as paid
+  const previouslyPaidBeforeThis = cashHeldBefore(transactions, payment.id);
 
   const agreedTotal = balance.agreedFee || file.fee_total || 0;
   const currentReceived = isVoidOrReversed ? 0 : payment.amountMinor;

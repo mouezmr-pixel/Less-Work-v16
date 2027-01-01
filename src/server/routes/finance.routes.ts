@@ -3,10 +3,10 @@ import { Request, Response } from 'express';
 import crypto from 'node:crypto';
 import { db } from '../db.ts';
 import { lockedFileError } from '../fundGuards.ts';
-import { computeFileBalance, toMinorUnits, isValidIsoDate, validateMovementDate, getAlgeriaTodayIso, TransactionRecord } from '../../utils/money.ts';
+import { computeFileBalance, refundableCashOn, toMinorUnits, isValidIsoDate, validateMovementDate, getAlgeriaTodayIso, TransactionRecord } from '../../utils/money.ts';
 import { OfficeDirectCost, OfficeDirectCostCategory } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
-import { isCancelledFile, applyCancelledFileBalance, isOfficeAccountEnabled } from '../../utils/rules.ts';
+import { isCancelledFile, computeFileObligations, isOfficeAccountEnabled } from '../../utils/rules.ts';
 import { formatMoneyLTR } from '../../utils/format.ts';
 import {
   AuthenticatedRequest,
@@ -60,8 +60,8 @@ async function recordFileTransaction(req: AuthenticatedRequest, res: Response, o
   if (idem.key) {
     const existing = data.transactions.find((t) => t.fileId === file.id && t.idempotencyKey === idem.key);
     if (existing) {
-      const replayBalance = computeFileBalance(
-        file.fee_total,
+      const replayBalance = computeFileObligations(
+        file,
         data.transactions.filter((t) => t.fileId === file.id)
       );
       return res.status(200).json({
@@ -97,9 +97,8 @@ async function recordFileTransaction(req: AuthenticatedRequest, res: Response, o
     return res.status(400).json({ error: 'نوع الحركة المالية غير صالح (يُقبل الدفع payment فقط)' });
   }
   const existingFileTxs = data.transactions.filter((t) => t.fileId === file.id);
-  const balanceBefore = computeFileBalance(file.fee_total, existingFileTxs);
-  const effectiveDue = balanceBefore.agreedFee > 0 ? balanceBefore.agreedFee : balanceBefore.totalInvoiced;
-  if (effectiveDue > 0 && amountMinor > balanceBefore.remainingBalance) {
+  const balanceBefore = computeFileObligations(file, existingFileTxs);
+  if (balanceBefore.amountDue !== null && amountMinor > balanceBefore.remainingBalance) {
     return res.status(400).json({
       error: `مبلغ الدفعة (${formatMoneyLTR(amountMinor)}) يتجاوز الرصيد المتبقي (${formatMoneyLTR(balanceBefore.remainingBalance)}). في حال زيادة الأتعاب يرجى إنشاء ملحق تعديلي أولاً.`,
       remainingBalance: balanceBefore.remainingBalance,
@@ -132,7 +131,7 @@ async function recordFileTransaction(req: AuthenticatedRequest, res: Response, o
   data.transactions.push(tx);
 
   const fTxs = data.transactions.filter((t) => t.fileId === file.id);
-  const balance = computeFileBalance(file.fee_total, fTxs);
+  const balance = computeFileObligations(file, fTxs);
 
   if (balance.remainingBalance <= 0) {
     file.paymentDueDate = null;
@@ -178,7 +177,7 @@ export function registerFinanceRoutes(app: Express): void {
       if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
 
       const transactions = data.transactions.filter((t) => t.fileId === file.id);
-      const balance = applyCancelledFileBalance(file, computeFileBalance(file.fee_total, transactions));
+      const balance = computeFileObligations(file, transactions);
 
       res.json({
         feeTotal: file.fee_total,
@@ -226,7 +225,7 @@ export function registerFinanceRoutes(app: Express): void {
 
       const { paymentDueDate, paymentDueNote } = req.body;
       const fTxs = data.transactions.filter((t) => t.fileId === file.id);
-      const balance = computeFileBalance(file.fee_total, fTxs);
+      const balance = computeFileObligations(file, fTxs);
 
       if (balance.remainingBalance <= 0) {
         file.paymentDueDate = null;
@@ -289,39 +288,73 @@ export function registerFinanceRoutes(app: Express): void {
   );
 
   // RULE 4: Financial records are append-only: corrections are reversal entries linked to original
-  // Money returned to a study client (only up to what was overpaid).
+  // Money given back to a study client, in one or several refunds: never more than the office owes them today, nor
+  // than it held on the date of the refund. The status of the file does not matter: a debt outlives a closed,
+  // cancelled or disputed file, and giving money back does not cancel a contract.
   app.post('/api/files/:id/refunds', authMiddleware, requireRoles(['manager', 'finance']), async (req: AuthenticatedRequest, res: Response) => {
     const data = db.get();
     const file = data.files.find((f) => f.id === req.params.id);
     if (!file) return res.status(404).json({ error: 'الملف غير موجود' });
+    const ledger = () => data.transactions.filter((t) => t.fileId === file.id);
     const idem = readIdempotencyKey(req);
     if (idem.invalid) return res.status(400).json({ error: 'Idempotency-Key غير صالح' });
-    const replay = idem.key && data.transactions.find((t) => t.fileId === file.id && t.idempotencyKey === idem.key);
-    if (replay) return res.status(200).json({ transaction: replay, idempotentReplay: true });
+    const replay = idem.key && ledger().find((t) => t.idempotencyKey === idem.key);
+    if (replay) {
+      return res.status(200).json({ transaction: replay, balance: computeFileObligations(file, ledger()), idempotentReplay: true });
+    }
     const amountMinor = toMinorUnits(req.body?.amount);
-    const date = resolveDateInput(req.body?.date);
-    const { overpaidAmount } = computeFileBalance(file.fee_total, data.transactions.filter((t) => t.fileId === file.id));
-    if (amountMinor <= 0 || !date) return res.status(400).json({ error: 'المبلغ أو التاريخ غير صالح' });
-    if (amountMinor > overpaidAmount) return res.status(400).json({ error: `المبلغ يتجاوز الزائد للزبون: ${overpaidAmount} دج` });
+    if (amountMinor <= 0) return res.status(400).json({ error: 'المبلغ المُرجع يجب أن يكون أكبر من الصفر' });
+    const { date, error: dateError } = validateMovementDate(req.body?.date);
+    if (!date) return res.status(400).json({ error: dateError || 'تاريخ الإرجاع غير صالح (YYYY-MM-DD)' });
+
+    const { overpaidAmount: owed } = computeFileObligations(file, ledger());
+    if (owed <= 0) {
+      return res.status(400).json({
+        error: 'لا يوجد مبلغ مستحق للزبون على هذا الملف. إن اتفقتما على تخفيض، سجّل ملحق الأتعاب أولًا.',
+        refundDue: 0,
+      });
+    }
+    if (amountMinor > owed) {
+      return res.status(400).json({
+        error: `المبلغ (${formatMoneyLTR(amountMinor)}) يتجاوز المستحق للزبون (${formatMoneyLTR(owed)})`,
+        refundDue: owed,
+      });
+    }
+    const held = refundableCashOn(ledger(), date);
+    if (amountMinor > held) {
+      return res.status(400).json({
+        error: `لا يمكن تأريخ هذا الإرجاع في ${date}: المقبوض من الزبون القابل للإرجاع في ذلك اليوم ${formatMoneyLTR(held)}`,
+      });
+    }
+
     const year = date.slice(0, 4);
     const count = data.transactions.filter((t) => t.receiptNo?.startsWith(`RMB-${year}-`)).length;
-    const transaction = {
-      id: `tx-ref-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+    const transaction: TransactionRecord = {
+      id: `tx-ref-${crypto.randomUUID()}`,
       fileId: file.id,
       clientId: file.clientId,
-      type: 'refund' as const,
+      type: 'refund',
       amountMinor,
       date,
+      recordedAt: new Date().toISOString(),
       receiptNo: `RMB-${year}-${String(count + 1).padStart(4, '0')}`,
-      notes: cleanOptionalString(req.body?.notes) || undefined,
+      notes: cleanOptionalString(req.body?.notes, 2000),
       createdBy: req.user!.displayName,
       ...(idem.key ? { idempotencyKey: idem.key } : {}),
     };
     data.transactions.push(transaction);
+    file.updatedAt = transaction.recordedAt!;
+    const balance = computeFileObligations(file, ledger());
     db.save();
-    db.logAudit('file', file.id, 'إرجاع مبلغ للزبون', req.user!.displayName, `${transaction.receiptNo}: ${amountMinor} دج`);
+    db.logAudit(
+      'transaction',
+      transaction.id,
+      'إرجاع مبلغ للزبون',
+      req.user!.displayName,
+      `${transaction.receiptNo} · الملف ${file.code} · ${formatMoneyLTR(amountMinor)} بتاريخ ${date} · الباقي المستحق للزبون: ${formatMoneyLTR(balance.overpaidAmount)}`
+    );
     if (!(await confirmDurable(res))) return;
-    res.status(201).json({ transaction });
+    res.status(201).json({ transaction, balance });
   });
 
   app.post(
@@ -392,7 +425,7 @@ export function registerFinanceRoutes(app: Express): void {
 
       const fTxs = data.transactions.filter((t) => t.fileId === orig.fileId);
       const file = data.files.find((f) => f.id === orig.fileId);
-      const balance = computeFileBalance(file ? file.fee_total : 0, fTxs);
+      const balance = computeFileObligations(file, fTxs);
 
       res.status(201).json({ reversal: reversalTx, balance });
     }
@@ -436,8 +469,7 @@ export function registerFinanceRoutes(app: Express): void {
         file.fee_total,
         data.transactions.filter((t) => t.fileId === file.id && t.id !== orig.id)
       );
-      const due = others.agreedFee > 0 ? others.agreedFee : others.totalInvoiced;
-      if (due > 0 && newAmountMinor > orig.amountMinor && newAmountMinor > others.remainingBalance) {
+      if (others.amountDue !== null && newAmountMinor > orig.amountMinor && newAmountMinor > others.remainingBalance) {
         return res.status(400).json({
           error: `المبلغ المصحح (${formatMoneyLTR(newAmountMinor)}) يتجاوز المتبقي الممكن تحصيله (${formatMoneyLTR(others.remainingBalance)})`,
         });
@@ -487,7 +519,7 @@ export function registerFinanceRoutes(app: Express): void {
       data.transactions.push(reversalTx, correctedTx);
 
       const fTxs = data.transactions.filter((t) => t.fileId === file.id);
-      const balance = computeFileBalance(file.fee_total, fTxs);
+      const balance = computeFileObligations(file, fTxs);
       if (balance.remainingBalance <= 0) {
         file.paymentDueDate = null;
         file.paymentDueNote = undefined;
@@ -635,8 +667,8 @@ export function registerFinanceRoutes(app: Express): void {
       if (idem.key) {
         const existing = data.transactions.find((t) => t.fileId === file.id && t.idempotencyKey === idem.key);
         if (existing) {
-          const replayBalance = computeFileBalance(
-            file.fee_total,
+          const replayBalance = computeFileObligations(
+            file,
             data.transactions.filter((t) => t.fileId === file.id)
           );
           return res.status(200).json({ transaction: existing, balance: replayBalance, idempotentReplay: true });
@@ -660,7 +692,7 @@ export function registerFinanceRoutes(app: Express): void {
       }
 
       const fileTxs = data.transactions.filter((t) => t.fileId === file.id);
-      const currentBalance = computeFileBalance(file.fee_total, fileTxs);
+      const currentBalance = computeFileObligations(file, fileTxs);
       if (amountMinor > currentBalance.remainingBalance) {
         return res.status(400).json({
           error: `مبلغ التسوية (${formatMoneyLTR(amountMinor)}) يتجاوز الرصيد المتبقي القابل للتحصيل (${formatMoneyLTR(currentBalance.remainingBalance)})`,
@@ -681,8 +713,8 @@ export function registerFinanceRoutes(app: Express): void {
       };
 
       data.transactions.push(tx);
-      const nextBalance = computeFileBalance(
-        file.fee_total,
+      const nextBalance = computeFileObligations(
+        file,
         data.transactions.filter((t) => t.fileId === file.id)
       );
       if (nextBalance.remainingBalance <= 0) {

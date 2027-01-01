@@ -28,7 +28,8 @@ const call = async (method: string, path: string, body?: unknown, as = token) =>
 async function open(path: string, as: { token: string; user: unknown } | null = session, size = { width: 1280, height: 900 }): Promise<Page> {
   ctx = as ? await signedInContext(browser, as, size) : await browser.newContext({ viewport: size, locale: 'ar-DZ' });
   const page = await ctx.newPage();
-  page.on('pageerror', (e) => crashes.push(`${path}: ${e.message}`));
+  // The app opens no WebSocket: this message is Vite's own reload client, when several e2e servers run side by side
+  page.on('pageerror', (e) => e.message.startsWith('WebSocket closed without opened') || crashes.push(`${path}: ${e.message}`));
   await page.goto(`${server.baseUrl}/#${path}`);
   return page;
 }
@@ -52,7 +53,7 @@ const closed = async (page: Page) => {
 const payments = (id: string) => server.stored().transactions.filter((t: any) => t.fileId === id && t.type === 'payment');
 
 before(async () => {
-  server = await startServer(3932);
+  server = await startServer(Number(process.env.E2E_PORT) || 3932);
   browser = await launchBrowser();
   session = await apiLogin(server.baseUrl, 'manager', server.passwords.manager);
   token = session.token;
@@ -337,5 +338,203 @@ describe('W. إصلاحا TVA والتدوير على الشاشة', () => {
     await page.locator('[role=dialog]').getByRole('button', { name: /تفعيل صندوق/ }).click();
     await closed(page);
     assert.equal(server.stored().files.find((x: any) => x.id === f.id).workshopEstimate.estimatedConstructionCost, 62_788);
+  });
+});
+
+describe('X. استرداد مستحق للزبون على الشاشة', () => {
+  const TVA = { taxEnabled: true, taxRate: 19 };
+  const balance = async (id: string) => (await call('GET', `/api/files/${id}/finance`)).balance;
+  const refunds = (id: string) => server.stored().transactions.filter((t: any) => t.fileId === id && t.type === 'refund');
+  const paidInFull = async (extra: Record<string, unknown> = {}) => {
+    const f = await newFile({ ...TVA, ...extra });
+    await call('POST', `/api/files/${f.id}/payments`, { amount: 119_000, date: '2026-06-01' });
+    return f;
+  };
+  const cut = (id: string, newArea = 0) => call('POST', `/api/files/${id}/addenda`, { reason: 'تنازل', newArea });
+  const openRefund = async (page: Page) => {
+    await page.getByRole('button', { name: 'إرجاع مبلغ للزبون…' }).click();
+    await page.locator('#refund-amount').waitFor();
+  };
+  const submit = (page: Page) => page.locator('button[form=refund-form]').click();
+
+  test('X-01 من ملحق بصفر إلى آخر دينار: إنذار، فحالة واضحة، فإرجاع جزئي، فكامل، ويبقى بعد انقطاع الخادم', async () => {
+    const f = await paidInFull();
+    const page = await open(`/files/${f.id}/money`);
+    await shows(page, 'مسوى');
+    await page.getByRole('button', { name: /ملحق/ }).first().click();
+    await page.fill('#addendum-area', '0');
+    await page.fill('#addendum-reason', 'تنازل كامل عن الأتعاب');
+    await shows(page, 'سيصبح مستحقًا للزبون');
+    assert.match(await page.locator('[role=dialog]').innerText(), /119,000/, 'the warning gives the amount before anything is saved');
+    await page.locator('button[form=addendum-form]').click();
+    await closed(page);
+    await shows(page, 'استرداد مستحق للزبون');
+    assert.ok(!(await text(page)).includes('الملف مسوى مالياً بالكامل'));
+    assert.ok(!/100\s*م²\s*×/.test(await text(page)), 'the old area is not shown as the source of a fee of 0');
+
+    await openRefund(page);
+    assert.equal(await page.inputValue('#refund-amount'), '119000', 'everything owed is proposed');
+    await page.fill('#refund-amount', '119001');
+    await submit(page);
+    await shows(page, 'ولا يتجاوز المستحق للزبون');
+    await page.fill('#refund-amount', '30000');
+    await page.fill('#refund-date', '2026-07-01');
+    await page.fill('#refund-notes', 'قسط أول');
+    await shows(page, 'هذا التاريخ في شهر سابق');
+    await shows(page, '89,000');
+    await submit(page);
+    await closed(page);
+    await shows(page, 'أُرجع للزبون');
+    assert.deepEqual(refunds(f.id).map((t: any) => [t.amountMinor, t.date, t.notes]), [[30_000, '2026-07-01', 'قسط أول']]);
+    assert.equal((await balance(f.id)).overpaidAmount, 89_000);
+
+    await openRefund(page);
+    assert.equal(await page.inputValue('#refund-amount'), '89000');
+    await submit(page);
+    await closed(page);
+    await page.getByRole('button', { name: 'إرجاع مبلغ للزبون…' }).waitFor({ state: 'detached' });
+    await server.restart();
+    await page.reload();
+    await shows(page, 'الملف مسوى مالياً بالكامل');
+    assert.deepEqual([refunds(f.id).length, (await balance(f.id)).totalPaid, (await balance(f.id)).settlementStatus], [2, 0, 'settled']);
+    assert.equal(server.stored().files.find((x: any) => x.id === f.id).status === 'closed', false, 'the contract is still open');
+  });
+
+  test('X-02 نقرة مزدوجة أو إجابة ضائعة: إرجاع واحد', async () => {
+    const f = await paidInFull();
+    await cut(f.id);
+    const page = await open(`/files/${f.id}/money`);
+    await openRefund(page);
+    await page.fill('#refund-amount', '30000');
+    // The server records the refund, but its first answer never arrives
+    let sent = 0;
+    await page.route('**/refunds', async (route) => {
+      if (sent++ > 0) return route.continue();
+      await route.fetch();
+      await route.abort('connectionreset');
+    });
+    await page.locator('button[form=refund-form]').dblclick();
+    await shows(page, 'لن يُسجل المبلغ مرتين');
+    await submit(page);
+    await closed(page);
+    assert.equal(sent, 2, 'the double click sent one request, the second press sent another');
+    assert.equal(refunds(f.id).length, 1);
+    assert.equal((await balance(f.id)).overpaidAmount, 89_000);
+  });
+
+  test('X-03 الخزينة ولوحة التحكم وصفحة الزبون تقول المبلغ نفسه، خارج مستحقات المكتب', async () => {
+    const f = await paidInFull({ price_per_m2: 1_111 }); // 132,209 to pay, 119,000 received
+    const before = await call('GET', '/api/treasury/overview');
+    await cut(f.id, 10); // 1,111 × 10 + 19% = 13,221
+    const { claims } = await call('GET', '/api/treasury/overview');
+    assert.equal(claims.clientRefundsDue - before.claims.clientRefundsDue, 105_779);
+    const total = claims.clientRefundsDue.toLocaleString('en-US');
+
+    const page = await open('/treasury');
+    await shows(page, 'استرداد مستحق للزبائن');
+    await shows(page, total);
+    await shows(page, '105,779');
+    await page.goto(`${server.baseUrl}/#/today`);
+    await shows(page, 'مبالغ مستحقة للزبائن لم تُرجع');
+    await shows(page, total);
+    await page.goto(`${server.baseUrl}/#/clients/${f.clientId}`);
+    await shows(page, 'استرداد مستحق للزبون');
+    await shows(page, '105,779');
+  });
+
+  test('X-04 بوابة الزبون لا تقول «مسوى» والمكتب مدين له، ولو أُلغي الملف', async () => {
+    const f = await paidInFull();
+    await cut(f.id, 50);
+    const { token: link } = await call('POST', `/api/clients/${f.clientId}/generate-token`, {});
+    const page = await open(`/portal/${link}`, null, { width: 390, height: 844 });
+    await shows(page, 'مبلغ مستحق لكم');
+    await shows(page, '59,500');
+    assert.ok(!(await text(page)).includes('مسوى بالكامل'));
+    await call('PATCH', `/api/files/${f.id}`, { status: 'closed', closeReason: 'project_stopped' });
+    await page.reload();
+    await shows(page, 'مبلغ مستحق لكم');
+    await call('POST', `/api/files/${f.id}/refunds`, { amount: 59_500 });
+    await page.reload();
+    await shows(page, 'ملغى');
+    assert.ok(!(await text(page)).includes('مبلغ مستحق لكم'));
+  });
+
+  test('X-05 الإلغاء ينبّه إلى الدين ولا يسقطه، والإرجاع ممكن بعده من الشاشة', async () => {
+    const f = await paidInFull();
+    await cut(f.id, 50);
+    await call('PATCH', `/api/files/${f.id}`, { status: 'closed', closeReason: 'project_stopped' });
+    const page = await open(`/files/${f.id}/money`);
+    await shows(page, 'ما زال المكتب مدينًا للزبون');
+    await openRefund(page);
+    await submit(page);
+    await closed(page);
+    await shows(page, 'لا توجد مستحقات');
+    assert.deepEqual(refunds(f.id).map((t: any) => t.amountMinor), [59_500]);
+  });
+
+  test('X-06 سجل الدفعات والوصل: الإرجاع حركة مستقلة بالسالب، على الهاتف أيضًا، ولا «تصحيح» له', async () => {
+    const f = await paidInFull();
+    await cut(f.id, 50);
+    await call('POST', `/api/files/${f.id}/refunds`, { amount: 59_500, date: '2026-07-01' });
+    const page = await open(`/files/${f.id}/money`, session, { width: 390, height: 844 });
+    const card = page.locator('div.rounded-lg', { hasText: 'RMB-2026-' }).filter({ hasText: 'إرجاع للزبون' }).last();
+    await card.waitFor();
+    const shown = (await card.innerText()).replace(/[\u2066-\u2069\u200e\u200f]/g, '');
+    assert.match(shown, /-59,500/);
+    assert.ok(!shown.includes('دفعة مقبوضة'), shown);
+    assert.ok(!/تصحيح/.test(shown), shown);
+    await page.goto(`${server.baseUrl}/#/files/${f.id}/payments/${refunds(f.id)[0].id}/print`);
+    await shows(page, 'وصل إرجاع مبلغ');
+    await shows(page, '59500');
+  });
+
+  test('X-08 ملف قديم عُطّل حساب مكتبه وعليه مال للزبون: يبقى الدين ظاهرًا وقابلًا للإرجاع من الشاشة', async () => {
+    const f = await newWorkshop();
+    await server.restart((data) => {
+      Object.assign(data.files.find((x: any) => x.id === f.id), { officeAccountEnabled: false, pricingMode: 'fixed', fee_total: 0 });
+      data.transactions.push({ id: `tx-old-${f.id}`, fileId: f.id, clientId: f.clientId, type: 'payment', amountMinor: 100_000, date: '2026-06-01', receiptNo: 'REC-2026-9001', createdBy: 'قديم' });
+    });
+    const page = await open(`/files/${f.id}/money`);
+    await shows(page, 'استرداد مستحق للزبون');
+    await openRefund(page);
+    await submit(page);
+    await closed(page);
+    assert.deepEqual(refunds(f.id).map((t: any) => t.amountMinor), [100_000]);
+  });
+
+  test('X-09 بعد خفض الأتعاب إلى صفر لا يقبل نموذج الدفعة مالًا جديدًا', async () => {
+    const f = await newFile();
+    await cut(f.id);
+    const page = await open(`/files/${f.id}/money`);
+    await page.getByRole('button', { name: 'تسجيل دفعة' }).first().click();
+    await page.locator('[role=dialog] input[type=number]').first().fill('5000');
+    await shows(page, 'يتجاوز المتبقي');
+    assert.equal(await page.locator('button[form=add-payment-form]').isDisabled(), true);
+  });
+
+  test('X-10 إلغاء إرجاع سُجل بالخطأ يظهر بالموجب: المال عاد إلى المكتب', async () => {
+    const f = await paidInFull();
+    await cut(f.id, 50);
+    const { transaction } = await call('POST', `/api/files/${f.id}/refunds`, { amount: 59_500, date: '2026-07-01' });
+    await call('POST', '/api/transactions/reverse', { originalTransactionId: transaction.id, reversalReason: 'لم يُسلَّم المال' });
+    const page = await open(`/files/${f.id}/money`);
+    await page.getByText('إظهار القيود الملغاة').click();
+    const row = page.locator('tbody tr', { hasText: 'لم يُسلَّم المال' });
+    await row.waitFor({ timeout: 8_000 });
+    const shown = (await row.innerText()).replace(/[\u2066-\u2069\u200e\u200f]/g, '');
+    assert.match(shown, /59,500/);
+    assert.ok(!/-\s*59,500/.test(shown), shown);
+    await shows(page, 'استرداد مستحق للزبون');
+  });
+
+  test('X-07 بالفرنسية: الحالة والنافذة مترجمتان', async () => {
+    const f = await paidInFull();
+    await cut(f.id);
+    const page = await open(`/files/${f.id}/money`);
+    await page.evaluate(() => localStorage.setItem('dar_lang', 'fr'));
+    await page.reload();
+    await shows(page, 'Remboursement dû au client');
+    await page.getByRole('button', { name: 'Rembourser le client…' }).click();
+    await shows(page, 'Le contrat reste en vigueur');
   });
 });

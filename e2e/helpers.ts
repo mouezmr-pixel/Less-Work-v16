@@ -11,7 +11,8 @@ export interface E2EServer {
   /** What is on disk right now. */
   stored: () => any;
   /** Stops the process without warning and starts it again on the same data. */
-  restart: () => Promise<void>;
+  /** Kills the server and starts it again on the same data; `edit` changes that data in between (old records). */
+  restart: (edit?: (data: any) => void) => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -42,10 +43,15 @@ export async function startServer(port: number): Promise<E2EServer> {
     passwords,
     portalToken,
     stored: () => JSON.parse(fs.readFileSync(dataFile, 'utf-8')),
-    restart: async () => {
+    restart: async (edit) => {
       const gone = new Promise((resolve) => child.once('exit', resolve));
       kill('SIGKILL');
       await gone;
+      if (edit) {
+        const data = JSON.parse(fs.readFileSync(dataFile, 'utf-8'));
+        edit(data);
+        fs.writeFileSync(dataFile, JSON.stringify(data));
+      }
       child = (await launch(port, dir)).child;
     },
     stop: async () => {

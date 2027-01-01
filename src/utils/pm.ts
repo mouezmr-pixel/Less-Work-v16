@@ -11,12 +11,13 @@ import {
 import { computeProjectProgress, ProjectProgressResult } from './progress.ts';
 import {
   getFileActiveTracks,
+  computeFileObligations,
   isCancelledFile,
   isOfficeAccountEnabled,
   isProjectFundEnabled,
   isUnagreedQuote,
 } from './rules.ts';
-import { computeFileBalance, roundHalfUp, TransactionRecord, getAlgeriaTodayIso } from './money.ts';
+import { roundHalfUp, TransactionRecord, getAlgeriaTodayIso } from './money.ts';
 import { computeFundSummary, isUnagreedFollowUp } from './fund.ts';
 import type { AppLanguage } from '../i18n/types.ts';
 
@@ -412,7 +413,7 @@ export function computeProfitabilityAnalytics(
     if (list) list.push(t);
     else txByFile.set(t.fileId, [t]);
   }
-  const balances = new Map(files.map((f) => [f.id, computeFileBalance(f.fee_total, txByFile.get(f.id) || [])]));
+  const balances = new Map(files.map((f) => [f.id, computeFileObligations(f, txByFile.get(f.id) || [])]));
   const entriesByFile = new Map<string, FundEntry[]>();
   for (const e of fundEntries) {
     const list = entriesByFile.get(e.fileId);

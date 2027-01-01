@@ -15,7 +15,7 @@ import {
   getCloseReasonLabel,
   normalizePermitStatus,
   getEffectiveCoveredAreaM2,
-  applyCancelledFileBalance,
+  computeFileObligations,
 } from '../../utils/rules.ts';
 import { computeProjectProgress } from '../../utils/progress.ts';
 import { discardBlobs } from '../blobTrash.ts';
@@ -153,6 +153,9 @@ function writeOffConflictError(
   return null;
 }
 
+/** Whether any office money was ever recorded on the file, even if it was reversed since. */
+const hasOfficeLedger = (transactions: { fileId: string }[], fileId: string) => transactions.some((t) => t.fileId === fileId);
+
 export function registerFilesRoutes(app: Express): void {
   // Architects only reach files assigned to them (applies to /api/files/:id and every sub-route)
   app.use('/api/files/:id', authMiddleware, fileScopeGuard);
@@ -198,7 +201,7 @@ export function registerFilesRoutes(app: Express): void {
       const property = data.properties.find((p) => p.id === f.propertyId);
       const fTxs = data.transactions.filter((t) => t.fileId === f.id);
       const fTasks = data.tasks.filter((t) => t.fileId === f.id);
-      const balance = applyCancelledFileBalance(f, computeFileBalance(f.fee_total, fTxs));
+      const balance = computeFileObligations(f, fTxs);
       const projectProgress = computeProjectProgress(f, fTasks);
 
       return {
@@ -686,7 +689,7 @@ export function registerFilesRoutes(app: Express): void {
     const canSeeWorkshopFund =
       req.user?.role === 'manager' || req.user?.role === 'finance' || req.user?.role === 'workshop_lead';
     const fileTransactions = data.transactions.filter((t) => t.fileId === file.id);
-    const balance = applyCancelledFileBalance(file, computeFileBalance(file.fee_total, fileTransactions));
+    const balance = computeFileObligations(file, fileTransactions);
 
     // Also compute workshopFollowUp for dual-track office files with fundEnabled & workshopEstimate/budget
     let workshopFollowUp: any = undefined;
@@ -985,7 +988,7 @@ export function registerFilesRoutes(app: Express): void {
     // RULE 6: File Closing vs Cancellation / Archiving Without Execution
     if (status === 'closed' && file.status !== 'closed') {
       const fTxs = data.transactions.filter((t) => t.fileId === file.id);
-      const balance = computeFileBalance(file.fee_total, fTxs);
+      const balance = computeFileObligations(file, fTxs);
       const cancellationReasons: CloseReason[] = [
         'quote_rejected',
         'client_no_response',
@@ -1073,16 +1076,15 @@ export function registerFilesRoutes(app: Express): void {
           `تم إلغاء الملف ${file.code} (${getCloseReasonLabel(closeReason)})${settlementLog}${
             openFundBalances.length > 0 ? ` · أرصدة صندوق مفتوحة: ${openFundBalances.join('، ')}` : ''
           }${
+            balance.overpaidAmount > 0 ? ` · مستحق للزبون لم يُرجع: ${formatMoneyLTR(balance.overpaidAmount)}` : ''
+          }${
             file.closeNote ? ` · ملاحظة: ${file.closeNote}` : ''
           }`
         );
       } else {
         const openTasks = data.tasks.filter((t) => t.fileId === file.id && t.status !== 'done').length;
-        const check = validateFileCanClose(balance.remainingBalance, file.qualityChecklist, openTasks);
+        const check = validateFileCanClose(balance.remainingBalance, file.qualityChecklist, openTasks, balance.overpaidAmount);
         const reasons = [...check.reasons];
-        if (balance.overpaidAmount > 0) {
-          reasons.push(`للزبون مبلغ زائد لم يُرجع: ${formatMoneyLTR(balance.overpaidAmount)}`);
-        }
 
         if (isProjectFundEnabled(file)) {
           const fileFundEntries = (data.fundEntries || []).filter((e) => e.fileId === file.id);
@@ -1309,8 +1311,9 @@ export function registerFilesRoutes(app: Express): void {
       if (landAreaM2 !== undefined) file.landAreaM2 = Number(landAreaM2) || 0;
 
       if (file.kind === 'workshop') {
-        // The office fee of a dual-track workshop file is agreed separately: the area does not erase it
-        if (!isOfficeAccountEnabled(file)) {
+        // The office fee of a dual-track workshop file is agreed separately: the area does not erase it. Nor is it
+        // erased while the ledger holds money: without the fee nobody can tell who owes whom.
+        if (!isOfficeAccountEnabled(file) && !hasOfficeLedger(data.transactions, file.id)) {
           file.price_per_m2 = undefined;
           file.fee_total = null;
         }
@@ -1499,11 +1502,11 @@ export function registerFilesRoutes(app: Express): void {
         }
       }
       if (!nextOfficeEnabled && isOfficeAccountEnabled(file)) {
-        const b = computeFileBalance(file.fee_total, data.transactions.filter((t) => t.fileId === file.id));
+        const b = computeFileObligations(file, data.transactions.filter((t) => t.fileId === file.id));
         const inUse = b.totalPaid > 0 || file.quoteStatus === 'accepted';
         if (inUse && (b.remainingBalance > 0 || b.overpaidAmount > 0)) {
           return res.status(400).json({
-            error: `لا يمكن تعطيل حساب المكتب قبل تسويته (المتبقي: ${formatMoneyLTR(b.remainingBalance)} · الزائد للزبون: ${formatMoneyLTR(b.overpaidAmount)})`,
+            error: `لا يمكن تعطيل حساب المكتب قبل تسويته (المتبقي: ${formatMoneyLTR(b.remainingBalance)} · المستحق للزبون: ${formatMoneyLTR(b.overpaidAmount)})`,
           });
         }
       }
@@ -1767,7 +1770,7 @@ export function registerFilesRoutes(app: Express): void {
       }
 
       const fileTxs = data.transactions.filter((t) => t.fileId === file.id);
-      const balance = computeFileBalance(file.fee_total, fileTxs);
+      const balance = computeFileObligations(file, fileTxs);
       const officeClaimAmountSnapshot = isOfficeAccountEnabled(file) ? Math.max(0, balance.remainingBalance) : 0;
 
       let workshopCashBalanceSnapshot: number | undefined;
@@ -1802,6 +1805,8 @@ export function registerFilesRoutes(app: Express): void {
         'تجميد وإغلاق الملف على حالته (نزاع مالي)',
         req.user!.displayName,
         `تجميد الملف ${file.code} على حالته بسبب نزاع مالي. ذمة المكتب: ${formatMoneyLTR(officeClaimAmountSnapshot)}${
+          balance.overpaidAmount > 0 ? ` · مستحق للزبون: ${formatMoneyLTR(balance.overpaidAmount)}` : ''
+        }${
           workshopDeferredFeeSnapshot !== undefined
             ? ` · متبقي أتعاب الورشة: ${formatMoneyLTR(workshopDeferredFeeSnapshot)}`
             : ''
@@ -2117,7 +2122,7 @@ export function registerFilesRoutes(app: Express): void {
     }
     const newFee =
       file.kind === 'workshop'
-        ? 0
+        ? prevFee // an addendum never moves the office fee of a workshop file, so it must not claim it did
         : isBudgetChange || isMethodChange
           ? prevFee
           : computeOfficeFee(file, { area_m2: targetArea, price_per_m2: targetPrice, fixedFee: newFixedFee }).tax

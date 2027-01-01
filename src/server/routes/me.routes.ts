@@ -1,14 +1,13 @@
 import type { Express } from 'express';
 import { Response, NextFunction } from 'express';
 import { db } from '../db.ts';
-import { computeFileBalance } from '../../utils/money.ts';
 import { computeProjectProgress } from '../../utils/progress.ts';
 import { Client } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { buildWorkshopStorySnapshot } from '../../utils/fund.ts';
 import { buildSituationSnapshot } from '../situations.ts';
 import { sanitizeDocumentForApi } from '../documents.ts';
-import { computePortalWorkflowStep, hasOpenFund, isUnagreedQuote, isCancelledFile } from '../../utils/rules.ts';
+import { computeFileObligations, computePortalWorkflowStep, hasOpenFund, isUnagreedQuote, isCancelledFile } from '../../utils/rules.ts';
 import {
   AuthenticatedRequest,
   sanitizeUser,
@@ -183,9 +182,9 @@ export function registerMeRoutes(app: Express): void {
     // Financial Status: Agreed fee, paid, remaining, next payment
     // Exclude internal margins, contractor dues, supplier expenses
     const fileTxs = data.transactions.filter((t) => t.fileId === file.id);
-    const balance = computeFileBalance(file.fee_total, fileTxs);
+    const balance = computeFileObligations(file, fileTxs);
     const isCancelled = isCancelledFile(file);
-    const effectiveRemaining = isCancelled ? 0 : balance.remainingBalance;
+    const effectiveRemaining = balance.remainingBalance;
     const dueInfo =
       !isCancelled && file.status !== 'closed' && effectiveRemaining > 0 && file.paymentDueDate && !isUnagreedQuote(file, balance.totalPaid)
         ? getPaymentDueStatus(effectiveRemaining, file.paymentDueDate)
@@ -274,6 +273,8 @@ export function registerMeRoutes(app: Express): void {
         agreedFee: file.fee_total ?? 0,
         paid: balance.totalPaid,
         remaining: effectiveRemaining,
+        refundDue: balance.overpaidAmount,
+        settlementStatus: balance.settlementStatus,
         ...(exposeDueReminder
           ? {
               paymentDueDate: file.paymentDueDate,

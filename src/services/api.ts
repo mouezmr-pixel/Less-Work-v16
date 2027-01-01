@@ -301,6 +301,7 @@ export const api = {
     leadsCount: number;
     totalDueMinor: number | null;
     totalPaidMinor: number | null;
+    refundsDueMinor: number | null;
     lateFiles: any[];
     blockedTasks: any[];
     paymentDueAlerts?: {
@@ -696,11 +697,15 @@ export const api = {
       body: JSON.stringify(body),
     });
   },
-  async refundClient(fileId: string, amount: number) {
+  async refundClient(
+    fileId: string,
+    payload: { amount: number; date?: string; notes?: string; idempotencyKey: string }
+  ): Promise<{ transaction: TransactionRecord; balance: BalanceSummary }> {
+    const { idempotencyKey, ...body } = payload;
     return apiRequest(`/api/files/${fileId}/refunds`, {
       method: 'POST',
-      headers: { 'Idempotency-Key': crypto.randomUUID() },
-      body: JSON.stringify({ amount }),
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(body),
     });
   },
 

@@ -14,8 +14,8 @@ import {
 /**
  * Group S: an independent second opinion on the money. Expected values come from exact fractions (BigInt) or from
  * figures worked out by hand, never from the project's own calculation functions. S-9x are the regression tests
- * of the two deviations the owner asked to correct (docs/ACCOUNTING_ASSUMPTIONS.md): VAT collected after a fee
- * cut and its refund, and halves of a dinar. A test marked `todo` proves a deviation that waits for a decision.
+ * of the deviations the owner asked to correct (docs/ACCOUNTING_ASSUMPTIONS.md): VAT collected after a fee cut and
+ * its refund, halves of a dinar, and the money owed to a client whose fee was cut to 0.
  */
 setupScenarioServer();
 
@@ -352,6 +352,19 @@ describe('S. مراجعة حسابية مستقلة', () => {
       assert.ok(months(dayOffset(0)) - months(dayOffset(-100)) >= 3);
     });
 
+    test('S-26 إلغاء دفعة قديمة بقيد عكسي يمحوها من فصلها، لا من يوم الإلغاء', async () => {
+      const f = await office({ taxEnabled: true, taxRate: 19 });
+      const paid = (await pay(f.id, 119_000, { date: '2023-05-10' })).body.transaction;
+      const quarter = async () => (await ok('GET', '/api/treasury/overview?from=2023-04-01&to=2023-06-30')).tvaSummary;
+      const declared = await quarter();
+      assert.deepEqual([declared.totalCollectedTtcInPeriod, declared.totalCollectedTvaInPeriod], [119_000, 19_000]);
+      await ok('POST', '/api/transactions/reverse', { originalTransactionId: paid.id, reversalReason: 'سُجلت على ملف خطأ' });
+      const after = await quarter();
+      assert.deepEqual([after.totalCollectedTtcInPeriod, after.totalCollectedTvaInPeriod], [0, 0]);
+      const now = (await ok('GET', `/api/treasury/overview?from=${dayOffset(0)}&to=${dayOffset(0)}`)).inflows.items;
+      assert.equal(now.some((x: any) => x.fileId === f.id), false, 'nothing shows on the day of the reversal');
+    });
+
     test('S-24 أتعاب متابعة الورشة تدخل الخزينة بلا TVA ولو كان الملف خاضعًا لها', async () => {
       const f = await workshop({ value: 10 }, { taxEnabled: true, taxRate: 19 });
       await deposit(f.id, 500_000);
@@ -514,13 +527,16 @@ describe('S. مراجعة حسابية مستقلة', () => {
     });
   });
 
-  // Found while checking S-90. It changes what a client is owed, so it waits for the owner's decision.
-  test('S-98 أتعاب خُفضت إلى 0 بعد الدفع: المدفوع كله زائد للزبون ويمكن إرجاعه', { todo: 'قرار محاسبي' }, async () => {
+  // Found while checking S-90. Every form this debt can take is in refunds.test.ts (group T).
+  test('S-98 أتعاب خُفضت إلى 0 بعد الدفع: المدفوع كله زائد للزبون ويمكن إرجاعه', async () => {
     const f = await office();
     await ok('PATCH', `/api/files/${f.id}`, { quoteStatus: 'accepted' });
     await pay(f.id, 100_000);
     await ok('POST', `/api/files/${f.id}/addenda`, { reason: 'تنازل', newArea: 0, newPricePerM2: 1000 });
     assert.equal((await finance(f.id)).overpaidAmount, 100_000);
+    await ok('POST', `/api/files/${f.id}/refunds`, { amount: 100_000, date: D });
+    const b = await finance(f.id);
+    assert.deepEqual([b.totalPaid, b.overpaidAmount, b.isFullySettled], [0, 0, true]);
   });
 
   describe('نصف الدينار يُدوَّر إلى الأعلى', () => {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, FileText, DownloadSimple, Eye } from '@phosphor-icons/react';
 import { Tag } from '../ui/Tag.tsx';
+import { SettlementTag } from '../ui/SettlementTag.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { Panel, PanelContent } from '../ui/Panel.tsx';
@@ -320,14 +321,11 @@ export const PortalFileCard: React.FC<PortalFileCardProps> = ({ file, token, onR
               <h3 className="text-sm font-bold text-[var(--ink)]">
                 {isFr ? 'Honoraires & situation financière' : 'المستحقات والأتعاب المالية'}
               </h3>
-              {file.isCancelled || isCancelledFile(file) ? (
+              {/* A cancelled file stays "cancelled" unless the office still owes the client money */}
+              {(file.isCancelled || isCancelledFile(file)) && !(financialSummary.refundDue > 0) ? (
                 <Tag variant="neutral">{isFr ? 'Annulé' : 'ملغى'}</Tag>
-              ) : financialSummary.isFullySettled ? (
-                <Tag variant="ok" withCheck>
-                  {isFr ? 'Soldé intégralement' : 'مسوى بالكامل'}
-                </Tag>
               ) : (
-                <Tag variant="warn">{isFr ? 'Solde exigible' : 'رصيد مستحق'}</Tag>
+                <SettlementTag status={financialSummary.settlementStatus} forClient />
               )}
             </div>
 
@@ -363,6 +361,15 @@ export const PortalFileCard: React.FC<PortalFileCardProps> = ({ file, token, onR
                 </span>
               </div>
             </div>
+
+            {financialSummary.refundDue > 0 && (
+              <div className="p-3 rounded-lg border text-xs leading-relaxed bg-[var(--info-bg)] border-[var(--info-line)] text-[var(--info)]">
+                <span className="font-bold">
+                  {isFr ? 'Le cabinet doit vous rembourser' : 'يعيد إليكم المكتب مبلغ'}{' '}
+                  <Money amount={financialSummary.refundDue} />
+                </span>
+              </div>
+            )}
 
             {financialSummary.remainingBalance > 0 && financialSummary.paymentDueStatus && (
               <div

@@ -3,7 +3,7 @@ import { ArrowRight, FolderOpen, Phone, MapPin, PencilSimple, Warning } from '@p
 import { AcquisitionChannel, Client, Property, FileItem, User } from '../../types/index.ts';
 import { api } from '../../services/api.ts';
 import { getAcquisitionChannelLabel } from '../../utils/marketing.ts';
-import { isCancelledFile } from '../../utils/rules.ts';
+import { getSettlementLabel, isCancelledFile } from '../../utils/rules.ts';
 import { Panel, PanelHeader, PanelTitle, PanelContent } from '../ui/Panel.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
@@ -308,9 +308,15 @@ export const ClientDetailPage: React.FC<ClientDetailPageProps> = ({
                 <div className="flex items-center gap-4 shrink-0">
                   {file.balance && (
                     <div className="text-end text-xs">
-                      <span className="text-[var(--mute)] block">{t.clients.remainingLabel}</span>
-                      <span className="font-bold font-mono tabular-nums text-[var(--ink)]">
-                        <Money amount={file.balance.remainingBalance} />
+                      <span className="text-[var(--mute)] block">
+                        {file.balance.overpaidAmount > 0 ? getSettlementLabel('refund_due', lang) : t.clients.remainingLabel}
+                      </span>
+                      <span
+                        className={`font-bold font-mono tabular-nums ${
+                          file.balance.overpaidAmount > 0 ? 'text-[var(--info)]' : 'text-[var(--ink)]'
+                        }`}
+                      >
+                        <Money amount={file.balance.overpaidAmount > 0 ? file.balance.overpaidAmount : file.balance.remainingBalance} />
                       </span>
                     </div>
                   )}

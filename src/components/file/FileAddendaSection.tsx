@@ -11,11 +11,13 @@ import { Dialog } from '../ui/Dialog.tsx';
 import { Field, Input, Textarea } from '../ui/Field.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
-import { fixedGrossFee } from '../../utils/officeFee.ts';
+import { computeOfficeFee, fixedGrossFee } from '../../utils/officeFee.ts';
+import type { BalanceSummary } from '../../utils/money.ts';
 
 interface FileAddendaSectionProps {
   file: FileItem;
   addenda: Addendum[];
+  balance: BalanceSummary;
   currentUser: User | null;
   onRefresh: () => void;
   isOpenModal: boolean;
@@ -26,6 +28,7 @@ interface FileAddendaSectionProps {
 export const FileAddendaSection: React.FC<FileAddendaSectionProps> = ({
   file,
   addenda,
+  balance,
   currentUser,
   onRefresh,
   isOpenModal,
@@ -36,6 +39,7 @@ export const FileAddendaSection: React.FC<FileAddendaSectionProps> = ({
   const isFr = lang === 'fr';
   const toast = useToast();
   const isViewer = currentUser?.role === 'viewer';
+  const canSeeFees = currentUser?.role === 'manager' || currentUser?.role === 'finance';
   // A fixed-price file is amended by a new lump sum, not by a price per m²
   const isFixed = file.kind !== 'workshop' && file.pricingMode === 'fixed';
   const currentPrice = isFixed ? fixedGrossFee(file) : (file.price_per_m2 ?? 0);
@@ -51,6 +55,15 @@ export const FileAddendaSection: React.FC<FileAddendaSectionProps> = ({
     setAddendumReason('');
     setAddendumReasonError('');
   }, [file.id, file.area_m2, currentPrice, isOpenModal]);
+
+  // Same calculation as the server. Below what the client already paid, the difference becomes money to give back.
+  const newArea = Number(addendumNewArea);
+  const newPrice = Number(addendumNewPrice);
+  const canPreview = file.kind !== 'workshop' && addendumNewArea !== '' && addendumNewPrice !== '' && newArea >= 0 && newPrice >= 0;
+  const newFee = canPreview
+    ? computeOfficeFee(file, isFixed ? { area_m2: newArea, fixedFee: newPrice } : { area_m2: newArea, price_per_m2: newPrice }).tax.amountTTC
+    : null;
+  const refundAfter = newFee === null ? 0 : Math.max(0, balance.totalPaid - newFee);
 
   const handleCreateAddendum = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,6 +251,20 @@ export const FileAddendaSection: React.FC<FileAddendaSectionProps> = ({
               placeholder={t.fileDetail.addendumReasonPlaceholder}
             />
           </Field>
+          {canSeeFees && newFee !== null && (
+            <div className="p-3 rounded-lg bg-[var(--surface-subtle)] border border-[var(--line)] text-xs space-y-1">
+              <div className="flex items-center justify-between gap-2 font-bold text-[var(--ink)]">
+                <span>{isFr ? 'Nouveaux honoraires' : 'الأتعاب الجديدة'}</span>
+                <Money amount={newFee} />
+              </div>
+              {refundAfter > 0 && (
+                <div className="flex items-center justify-between gap-2 font-bold text-[var(--info)]">
+                  <span>{isFr ? 'Sera dû au client (déjà payé en trop)' : 'سيصبح مستحقًا للزبون (دفعه زيادة)'}</span>
+                  <Money amount={refundAfter} />
+                </div>
+              )}
+            </div>
+          )}
         </form>
       </Dialog>
     </Panel>

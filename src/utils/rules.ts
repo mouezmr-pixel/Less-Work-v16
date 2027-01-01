@@ -3,7 +3,7 @@
  */
 
 import { formatMoneyLTR } from './format.ts';
-import type { BalanceSummary } from './money.ts';
+import { computeFileBalance, type BalanceSummary, type SettlementStatus, type TransactionRecord } from './money.ts';
 import type { AppLanguage } from '../i18n/types.ts';
 import type { PermitStatus } from '../types/index.ts';
 
@@ -116,12 +116,16 @@ export interface FileClosureCheck {
 export function validateFileCanClose(
   remainingBalanceMinor: number,
   qualityChecklist: QualityChecklistItem[] = [],
-  openTasksCount: number = 0
+  openTasksCount: number = 0,
+  refundDueMinor: number = 0
 ): FileClosureCheck {
   const reasons: string[] = [];
 
   if (remainingBalanceMinor > 0) {
     reasons.push(`يوجد رصيد مالي غير مسدد بقيمة ${formatMoneyLTR(remainingBalanceMinor)}`);
+  }
+  if (refundDueMinor > 0) {
+    reasons.push(`مبلغ مستحق للزبون لم يُرجع: ${formatMoneyLTR(refundDueMinor)}`);
   }
 
   const uncompletedQualityItems = qualityChecklist.filter((item) => !item.isCompleted);
@@ -255,16 +259,37 @@ export function isUnagreedQuote(file?: { quoteStatus?: string } | null, totalPai
   return (file?.quoteStatus === 'draft' || file?.quoteStatus === 'rejected') && totalPaid <= 0;
 }
 
-export function applyCancelledFileBalance(
-  file: { status?: string; closeReason?: string } | null | undefined,
-  balance: BalanceSummary
+/**
+ * Who owes whom on a file: the only balance a screen, a report or a guard should read.
+ * Cancelling a file waives what its client still owed. It never waives what the office owes the client.
+ */
+export function computeFileObligations(
+  file: { fee_total?: number | null; status?: string; closeReason?: string } | null | undefined,
+  transactions: TransactionRecord[] = []
 ): BalanceSummary {
+  const balance = computeFileBalance(file?.fee_total, transactions);
   if (!isCancelledFile(file)) return balance;
-  return {
-    ...balance,
-    remainingBalance: 0,
-    isFullySettled: true,
-  };
+  const settlementStatus = balance.overpaidAmount > 0 ? 'refund_due' : 'settled';
+  return { ...balance, remainingBalance: 0, settlementStatus, isFullySettled: settlementStatus === 'settled' };
+}
+
+const SETTLEMENT_LABELS: Record<SettlementStatus, { ar: string; fr: string; clientAr?: string; clientFr?: string }> = {
+  client_due: { ar: 'مستحق على الزبون', fr: 'Exigible', clientAr: 'رصيد مستحق', clientFr: 'Solde exigible' },
+  refund_due: {
+    ar: 'استرداد مستحق للزبون',
+    fr: 'Remboursement dû au client',
+    clientAr: 'مبلغ مستحق لكم',
+    clientFr: 'Montant à vous rembourser',
+  },
+  settled: { ar: 'مسوى', fr: 'Soldé', clientAr: 'مسوى بالكامل', clientFr: 'Soldé intégralement' },
+  undefined_fee: { ar: 'الأتعاب غير محددة', fr: 'Honoraires non définis' },
+  none: { ar: 'لا مستحقات', fr: 'Aucun montant dû' },
+};
+
+/** The wording of a settlement status, for the office or addressed to the client. */
+export function getSettlementLabel(status: SettlementStatus, lang: AppLanguage = 'ar', forClient = false): string {
+  const l = SETTLEMENT_LABELS[status];
+  return lang === 'fr' ? (forClient && l.clientFr) || l.fr : (forClient && l.clientAr) || l.ar;
 }
 
 export function isDisputedFile(
@@ -354,9 +379,12 @@ export function normalizePermitStatus(status?: string | null): PermitStatus {
  * coveredAreaM2 ?? area_m2 ?? landAreaM2 ?? 0.
  */
 export function getEffectiveCoveredAreaM2(
-  file?: { coveredAreaM2?: number; area_m2?: number; landAreaM2?: number } | null
+  file?: { kind?: string; coveredAreaM2?: number; area_m2?: number; landAreaM2?: number } | null
 ): number {
   if (!file) return 0;
+  // An addendum may bring the priced area of a study to 0. That is an agreed area, not a missing one to replace
+  // with the land: the screen and the printed quote would show "100 m² × 1,000" beside a fee of 0.
+  if (file.kind === 'office' && file.area_m2 === 0 && !(Number(file.coveredAreaM2) > 0)) return 0;
   if (file.coveredAreaM2 !== undefined && file.coveredAreaM2 !== null && !isNaN(Number(file.coveredAreaM2)) && Number(file.coveredAreaM2) > 0) {
     return Number(file.coveredAreaM2);
   }

@@ -1,13 +1,12 @@
 import type { Express } from 'express';
 import { Request, Response, NextFunction } from 'express';
 import { db, hashToken } from '../db.ts';
-import { computeFileBalance } from '../../utils/money.ts';
 import { computeProjectProgress } from '../../utils/progress.ts';
 import { Client } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { buildWorkshopStorySnapshot } from '../../utils/fund.ts';
 import { sanitizeDocumentForApi } from '../documents.ts';
-import { computePortalWorkflowStep, hasOpenFund, isUnagreedQuote, isCancelledFile, isOfficeAccountEnabled } from '../../utils/rules.ts';
+import { computeFileObligations, computePortalWorkflowStep, hasOpenFund, isUnagreedQuote, isCancelledFile, isOfficeAccountEnabled } from '../../utils/rules.ts';
 import { sendDocumentBinary, recordClientTaskAction } from './shared.ts';
 
 // -------------------------------------------------------------
@@ -127,9 +126,9 @@ export function registerPortalRoutes(app: Express): void {
       };
 
       const fileTxs = data.transactions.filter((t) => t.fileId === file.id);
-      const balance = computeFileBalance(file.fee_total, fileTxs);
+      const balance = computeFileObligations(file, fileTxs);
       const isCancelled = isCancelledFile(file);
-      const effectiveRemaining = isCancelled ? 0 : balance.remainingBalance;
+      const effectiveRemaining = balance.remainingBalance;
       const dueInfo =
         !isCancelled && file.status !== 'closed' && effectiveRemaining > 0 && file.paymentDueDate && !isUnagreedQuote(file, balance.totalPaid)
           ? getPaymentDueStatus(effectiveRemaining, file.paymentDueDate)
@@ -180,7 +179,9 @@ export function registerPortalRoutes(app: Express): void {
                 agreedFee: balance.agreedFee,
                 totalPaid: balance.totalPaid,
                 remainingBalance: effectiveRemaining,
-                isFullySettled: isCancelled ? true : balance.isFullySettled,
+                refundDue: balance.overpaidAmount,
+                settlementStatus: balance.settlementStatus,
+                isFullySettled: balance.isFullySettled,
                 ...(exposeDueReminder
                   ? {
                       paymentDueDate: file.paymentDueDate,

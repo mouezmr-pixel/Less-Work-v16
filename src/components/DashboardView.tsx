@@ -3,7 +3,7 @@ import { Plus, MagnifyingGlass, CheckCircle, CaretLeft, WarningCircle, WhatsappL
 import { User, Settings } from '../types/index.ts';
 import { getAlgeriaTodayIso } from '../utils/money.ts';
 import { buildPaymentWhatsAppUrl } from '../utils/paymentReminders.ts';
-import { isOfficeAccountEnabled, isUnagreedQuote } from '../utils/rules.ts';
+import { getSettlementLabel, isOfficeAccountEnabled, isUnagreedQuote } from '../utils/rules.ts';
 import { api } from '../services/api.ts';
 import { useToast } from './ui/Toast.tsx';
 import { useLanguage } from '../contexts/LanguageContext.tsx';
@@ -28,6 +28,7 @@ interface DashboardViewProps {
     leadsCount: number;
     totalDueMinor: number | null;
     totalPaidMinor: number | null;
+    refundsDueMinor: number | null;
     lateFiles: any[];
     blockedTasks: any[];
     paymentDueAlerts?: {
@@ -71,6 +72,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenFileDetail,
   onOpenFileMoney,
   onOpenNewFile,
+  onNavigateTab,
 }) => {
   const toast = useToast();
   const { t, lang, dir } = useLanguage();
@@ -101,6 +103,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             isLate,
             hasBlockedTask,
             hasRemaining,
+            refundDue: Number(f.balance?.overpaidAmount ?? 0),
             nextStepText:
               f.nextStep ||
               (isLate
@@ -119,6 +122,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         isLate: true,
         hasBlockedTask: false,
         hasRemaining: true,
+        refundDue: 0,
         balance: { remainingBalance: 0 },
         nextStepText: f.nextStep || t.dashboard.fallbackNextStepLate,
       }));
@@ -139,7 +143,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       attentionFiles.filter(
         (f) =>
           f.status !== 'delivered' &&
-          (f.isLate || f.hasBlockedTask || f.status === 'blocked' || f.hasRemaining)
+          (f.isLate || f.hasBlockedTask || f.status === 'blocked' || f.hasRemaining || f.refundDue > 0)
       ).length,
     [attentionFiles]
   );
@@ -150,7 +154,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       result = result.filter(
         (f) =>
           f.status !== 'delivered' &&
-          (f.isLate || f.hasBlockedTask || f.status === 'blocked' || f.hasRemaining)
+          (f.isLate || f.hasBlockedTask || f.status === 'blocked' || f.hasRemaining || f.refundDue > 0)
       );
     } else if (activeFilter === 'late') result = result.filter((f) => f.isLate);
     else if (activeFilter === 'blocked') result = result.filter((f) => f.hasBlockedTask || f.status === 'blocked');
@@ -250,6 +254,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
+
+      {canSeeFinance && (overview?.refundsDueMinor ?? 0) > 0 && (
+        <button
+          type="button"
+          onClick={() => onNavigateTab('treasury')}
+          className="w-full p-3.5 rounded-xl bg-[var(--info-bg)] border border-[var(--info-line)] text-xs font-semibold text-[var(--info)] flex flex-wrap items-center justify-between gap-3 text-start cursor-pointer"
+        >
+          <span>
+            {lang === 'fr' ? 'Remboursements dus aux clients :' : 'مبالغ مستحقة للزبائن لم تُرجع:'}{' '}
+            <Money amount={overview?.refundsDueMinor ?? 0} />
+          </span>
+          <CaretLeft className="w-4 h-4 shrink-0 ltr:rotate-180" weight="regular" aria-hidden="true" />
+        </button>
+      )}
 
       {canSeeFinance && overview?.paymentDueAlerts && (() => {
         const visibleDueAlerts = overview.paymentDueAlerts.filter((alertItem) => {
@@ -449,9 +467,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {t.dashboard.dueLabel} <DateText value={file.dueDate} />
                       </span>
                       {canSeeFinance && file.balance?.remainingBalance !== undefined && (
-                        <span className="font-semibold text-[var(--ink)]">
-                          {t.dashboard.remainingPrefix} <Money amount={file.balance.remainingBalance} />
-                        </span>
+                        file.refundDue > 0 ? (
+                          <span className="font-semibold text-[var(--info)]">
+                            {getSettlementLabel('refund_due', lang)}: <Money amount={file.refundDue} />
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-[var(--ink)]">
+                            {t.dashboard.remainingPrefix} <Money amount={file.balance.remainingBalance} />
+                          </span>
+                        )
                       )}
                     </div>
                   </button>
@@ -507,7 +531,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </TableCell>
                         {canSeeFinance && (
                           <TableCell numeric className="font-semibold whitespace-nowrap">
-                            {file.balance?.remainingBalance !== undefined ? (
+                            {file.refundDue > 0 ? (
+                              <span className="text-[var(--info)]">
+                                <span className="block text-xs">{getSettlementLabel('refund_due', lang)}</span>
+                                <Money amount={file.refundDue} />
+                              </span>
+                            ) : file.balance?.remainingBalance !== undefined ? (
                               <Money amount={file.balance.remainingBalance} />
                             ) : (
                               '—'

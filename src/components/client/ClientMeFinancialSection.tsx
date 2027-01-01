@@ -2,6 +2,8 @@ import React from 'react';
 import { Money, DateText, Num } from '../ui/Format.tsx';
 import { Panel, PanelContent } from '../ui/Panel.tsx';
 import { Tag } from '../ui/Tag.tsx';
+import { SettlementTag } from '../ui/SettlementTag.tsx';
+import type { SettlementStatus } from '../../utils/money.ts';
 import { ServiceSnapshot, EstimatedBudgetSnapshot, WorkshopStorySnapshot } from '../../types/index.ts';
 import { formatFollowUpPlainArabic } from '../../utils/services.ts';
 import { calculateWorkshopEstimateSummary, getBasisDisplayLabel } from '../../utils/workshopEstimate.ts';
@@ -18,6 +20,8 @@ interface Props {
     agreedFee: number;
     paid: number;
     remaining: number;
+    refundDue: number;
+    settlementStatus: SettlementStatus;
     paymentDueDate?: string;
     paymentDueStatus?: string;
     paymentDueLabel?: string;
@@ -177,6 +181,15 @@ export const ClientMeFinancialSection: React.FC<Props> = ({
                   <Money amount={financial.remaining} />
                 </span>
               </div>
+            </div>
+          )}
+
+          {financial.refundDue > 0 && (
+            <div className="p-3 rounded-lg bg-[var(--info-bg)] border border-[var(--info-line)] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <SettlementTag status="refund_due" forClient />
+              <span className="font-bold text-[var(--info)]">
+                <Money amount={financial.refundDue} />
+              </span>
             </div>
           )}
 
