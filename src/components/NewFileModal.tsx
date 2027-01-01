@@ -16,7 +16,7 @@ import {
   DiscountType,
 } from '../types/index.ts';
 import { api } from '../services/api.ts';
-import { calculateFeeTotal, calculateTaxBreakdown, calculateDiscountedFee, getAlgeriaTodayIso } from '../utils/money.ts';
+import { calculateFeeTotal, calculateTaxBreakdown, calculateDiscountedFee, getAlgeriaTodayIso, roundHalfUp } from '../utils/money.ts';
 import { Dialog } from './ui/Dialog.tsx';
 import { ArchitecturalBriefForm, hasArchitecturalBriefContent } from './file/ArchitecturalBriefForm.tsx';
 import { NewFileBasicsSection } from './newfile/NewFileBasicsSection.tsx';
@@ -257,7 +257,7 @@ export const NewFileModal: React.FC<NewFileModalProps> = ({
   const calculatedBudget = isWorkshop
     ? budgetMode === 'manual'
       ? Number(manualBudget) || 0
-      : Math.round((Number(builtArea) || 0) * (Number(costPerM2) || 0))
+      : roundHalfUp((Number(builtArea) || 0) * (Number(costPerM2) || 0))
     : 0;
 
   const isTitleOk = Boolean(fileTitle.trim());

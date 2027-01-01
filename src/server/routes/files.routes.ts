@@ -1929,7 +1929,7 @@ export function registerFilesRoutes(app: Express): void {
 
       const resolvedCost =
         mode === 'per_m2'
-          ? Math.round((Number(builtArea) || 0) * (Number(estimatedCostPerM2) || 0))
+          ? roundHalfUp((Number(builtArea) || 0) * (Number(estimatedCostPerM2) || 0))
           : Math.round(Number(estimatedCost) || 0);
 
       if (isNaN(resolvedCost) || resolvedCost < 0) {

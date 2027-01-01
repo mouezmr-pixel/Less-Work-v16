@@ -3,6 +3,7 @@ import { Field, Input } from '../ui/Field.tsx';
 import { MoneyInputHint } from '../ui/MoneyInputHint.tsx';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
 import { formatMillionsCentimes, formatNumber, formatAreaNumber } from '../../utils/format.ts';
+import { roundHalfUp } from '../../utils/money.ts';
 
 export interface WorkshopEstimateFieldsProps {
   idPrefix: string;
@@ -46,8 +47,8 @@ export const WorkshopEstimateFields: React.FC<WorkshopEstimateFieldsProps> = ({
   const pctNum = Math.max(0, Math.min(100, Number(feePercent) || 0));
 
   const estimatedConstructionCost =
-    mode === 'per_m2' ? Math.round(areaNum * cpm2Num) : Math.round(manualNum);
-  const estimatedFee = Math.round((estimatedConstructionCost * pctNum) / 100);
+    mode === 'per_m2' ? roundHalfUp(areaNum * cpm2Num) : Math.round(manualNum);
+  const estimatedFee = roundHalfUp((estimatedConstructionCost * pctNum) / 100);
   const totalEstimatedRequired = estimatedConstructionCost + estimatedFee;
   const millionsLabel = formatMillionsCentimes(estimatedConstructionCost, lang);
 

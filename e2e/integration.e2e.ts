@@ -283,3 +283,59 @@ describe('V. إصلاحات الواجهة من المرحلة الأولى', ()
     assert.equal(await page.locator('#edit-est-pct').count(), 0);
   });
 });
+
+describe('W. إصلاحا TVA والتدوير على الشاشة', () => {
+  test('W-01 فصل لا يحوي إلا إرجاعًا: البطاقة وملخص TVA وملف CSV تقول كلها ‎-9,500', async () => {
+    const f = await newFile({ taxEnabled: true, taxRate: 19 });
+    await call('POST', `/api/files/${f.id}/payments`, { amount: 119_000, date: '2024-02-10' });
+    await call('POST', `/api/files/${f.id}/addenda`, { reason: 'تقليص', newArea: 50, newPricePerM2: 1000 });
+    await call('POST', `/api/files/${f.id}/refunds`, { amount: 59_500, date: '2024-08-05' });
+    const page = await open('/treasury');
+    const period = async (from: string, to: string) => {
+      const loaded = page.waitForResponse((r) => r.url().includes(`from=${from}`) && r.url().includes(`to=${to}`));
+      await page.locator('input[type=date]').nth(0).fill(from);
+      await page.locator('input[type=date]').nth(1).fill(to);
+      await loaded;
+    };
+    await page.getByRole('button', { name: 'ملخص الضريبة (TVA) والمحاسب' }).click();
+    await period('2024-07-01', '2024-09-30');
+    await shows(page, 'TVA محصّلة: -9,500');
+    const row = (await page.locator('tr', { hasText: f.code }).first().innerText()).replace(/[\u2066-\u2069\u200e\u200f]/g, '');
+    assert.match(row, /-59,500[^\d]+-9,500/);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'تصدير CSV' }).last().click()]);
+    const chunks: Buffer[] = [];
+    for await (const c of await download.createReadStream()) chunks.push(c as Buffer);
+    const csv = Buffer.concat(chunks).toString('utf8').split('\r\n').filter((l) => l.includes(f.code));
+    assert.deepEqual(csv.map((l) => l.replace(/["']/g, '').split(';').slice(-3)), [['-59500', '-50000', '-9500'], ['59500', '-59500', '-9500']]);
+    await period('2024-01-01', '2024-12-31');
+    await shows(page, 'TVA محصّلة: 9,500');
+  });
+
+  test('W-02 مصروف بالكمية 50.23 × 1250: الشاشة والمسجل 62,788', async () => {
+    const f = await newWorkshop();
+    await call('POST', `/api/files/${f.id}/fund/deposits`, { amount: 500_000, date: '2026-06-01', description: 'إيداع' });
+    const page = await open(`/files/${f.id}/fund`);
+    await page.getByRole('button', { name: 'تسجيل مصروف ورشة' }).first().click();
+    await page.getByRole('button', { name: /الكمية/ }).first().click();
+    await page.fill('#fund-exp-qty', '50.23');
+    await page.fill('#fund-exp-uprice', '1250');
+    await shows(page, '62,788');
+    await page.fill('#fund-exp-desc', 'بلاط');
+    await page.locator('button[form=fund-expense-form]').click();
+    await closed(page);
+    assert.equal(server.stored().fundEntries.find((e: any) => e.fileId === f.id && e.type === 'expense').amountMinor, 62_788);
+  });
+
+  test('W-03 ميزانية البناء بالمتر من الواجهة: المعروض = المحفوظ', async () => {
+    const f = await newFile({ area_m2: 50.23 });
+    const page = await open(`/files/${f.id}`);
+    await page.locator('details', { hasText: 'تفعيل صندوق الورشة' }).locator('summary').click();
+    await page.getByRole('button', { name: /تفعيل صندوق/ }).first().click();
+    await page.fill('#init-fund-cpm2', '1250');
+    await page.fill('#init-fund-pct', '10');
+    await shows(page, '62,788');
+    await page.locator('[role=dialog]').getByRole('button', { name: /تفعيل صندوق/ }).click();
+    await closed(page);
+    assert.equal(server.stored().files.find((x: any) => x.id === f.id).workshopEstimate.estimatedConstructionCost, 62_788);
+  });
+});

@@ -592,7 +592,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                         : 'أمانات الورشات معزولة 100% عن هذه الأرقام.'}
                     </span>
                     <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                      {overview.inflows.collectedTvaPortion > 0 && (
+                      {overview.inflows.collectedTvaPortion !== 0 && (
                         <span>
                           {isFr ? 'TVA collectée :' : 'TVA محصّلة:'} <bdi dir="ltr">{fmt(overview.inflows.collectedTvaPortion)}</bdi>
                         </span>

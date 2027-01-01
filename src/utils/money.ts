@@ -27,10 +27,12 @@ export interface TransactionRecord {
 }
 
 /**
- * Single half-up rounding helper
+ * Single half-up rounding helper. A product of decimals can land a hair under the half it really is
+ * (50.23 * 1250 = 62787.49999999999), so the few units of floating-point error such a calculation can
+ * accumulate are given back first. They stay far below the smallest real distance from a half.
  */
 export function roundHalfUp(num: number): number {
-  return Math.floor(num + 0.5);
+  return Math.floor(num + 0.5 + Math.abs(num) * 4 * Number.EPSILON);
 }
 
 /** Hard ceiling for any single monetary amount (1 trillion DZD). Anything above is rejected as invalid. */

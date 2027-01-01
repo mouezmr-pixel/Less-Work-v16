@@ -116,36 +116,33 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
   const incomeItems: TreasuryIncomeItem[] = [];
   const periodTvaByFile = new Map<string, { ttc: number; tva: number }>();
 
-  // Pre-compute cumulative TVA per payment so installment rounding differences land on the last installment
-  const paymentTvaByTxId = new Map<string, number>();
-  const activePaymentsByFile = new Map<string, TransactionRecord[]>();
+  // TVA of each payment and refund = how much it changes the TVA inside the money kept from that client, oldest
+  // first. Rounding differences land on the last movement, a refund gives back the TVA of what it returns, and a
+  // later fee cut never rewrites the TVA of an earlier period.
+  const tvaByTxId = new Map<string, number>();
+  const movementsByFile = new Map<string, TransactionRecord[]>();
   for (const tx of input.transactions) {
-    if (tx.type === 'reversal' || reversedTxIds.has(tx.id) || tx.isVoidedPair || tx.type !== 'payment') continue;
-    const arr = activePaymentsByFile.get(tx.fileId) || [];
+    if (reversedTxIds.has(tx.id) || tx.isVoidedPair || (tx.type !== 'payment' && tx.type !== 'refund')) continue;
+    const arr = movementsByFile.get(tx.fileId) || [];
     arr.push(tx);
-    activePaymentsByFile.set(tx.fileId, arr);
+    movementsByFile.set(tx.fileId, arr);
   }
-  for (const [fId, list] of activePaymentsByFile.entries()) {
+  for (const [fId, list] of movementsByFile.entries()) {
     const file = fileMap.get(fId);
-    const taxEnabled = Boolean(file?.taxEnabled && (file?.taxRate ?? 0) > 0);
-    const taxRate = taxEnabled ? Number(file?.taxRate ?? 19) : 0;
-    const sorted = [...list].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-    let cumGross = 0;
-    let cumTva = 0;
-    for (const tx of sorted) {
-      const g = Math.max(0, Math.round(tx.amountMinor || 0));
-      if (!taxEnabled || g <= 0) {
-        paymentTvaByTxId.set(tx.id, 0);
-        continue;
-      }
-      cumGross += g;
-      const targetCumTva =
-        file?.fee_total && cumGross >= file.fee_total && typeof file.tax_amount === 'number'
-          ? Math.round(file.tax_amount)
-          : roundHalfUp((cumGross * taxRate) / (100 + taxRate));
-      const tvaForTx = Math.max(0, targetCumTva - cumTva);
-      cumTva = targetCumTva;
-      paymentTvaByTxId.set(tx.id, tvaForTx);
+    if (!file?.taxEnabled || !((file.taxRate ?? 0) > 0)) continue;
+    const taxRate = Number(file.taxRate);
+    const tvaInside = (kept: number) =>
+      kept > 0 && kept === file.fee_total && typeof file.tax_amount === 'number'
+        ? Math.round(file.tax_amount)
+        : Math.sign(kept) * roundHalfUp((Math.abs(kept) * taxRate) / (100 + taxRate));
+    let kept = 0;
+    let keptTva = 0;
+    for (const tx of [...list].sort((a, b) => (a.date || '').localeCompare(b.date || ''))) {
+      const gross = Math.max(0, Math.round(tx.amountMinor || 0));
+      kept += tx.type === 'refund' ? -gross : gross;
+      const tva = tvaInside(kept);
+      tvaByTxId.set(tx.id, tva - keptTva);
+      keptTva = tva;
     }
   }
 
@@ -168,14 +165,8 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
     const taxEnabled = Boolean(file?.taxEnabled && (file?.taxRate ?? 0) > 0);
     const taxRate = taxEnabled ? Number(file?.taxRate ?? 19) : 0;
     const sign = tx.type === 'refund' ? -1 : 1;
-    const tvaPart =
-      tx.type === 'payment' && paymentTvaByTxId.has(tx.id)
-        ? paymentTvaByTxId.get(tx.id)!
-        : taxEnabled
-          ? roundHalfUp((gross * taxRate) / (100 + taxRate))
-          : 0;
-    const tvaAmount = sign * tvaPart;
-    const netHtAmount = sign * (gross - tvaPart);
+    const tvaAmount = tvaByTxId.get(tx.id) ?? 0;
+    const netHtAmount = sign * gross - tvaAmount;
 
     collectedStudyGross += sign * gross;
     collectedStudyNetHt += netHtAmount;
@@ -426,7 +417,7 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
   for (const file of input.files) {
     if (!file.taxEnabled) continue;
     const periodColl = periodTvaByFile.get(file.id) || { ttc: 0, tva: 0 };
-    if (isCancelledFile(file) && periodColl.ttc <= 0) continue;
+    if (isCancelledFile(file) && periodColl.ttc === 0) continue;
     // Not a contract yet. Kept only when money moved in the period, so the collected columns still add up
     const totalPaid = computeFileBalance(file.fee_total, fileTxMap.get(file.id) || []).totalPaid;
     if (isUnagreedQuote(file, totalPaid) && periodColl.ttc === 0) continue;
@@ -445,7 +436,7 @@ export function computeTreasuryOverview(input: ComputeTreasuryOverviewInput): Tr
         ? Math.round(file.tax_amount)
         : Math.max(0, contractTtc - contractHt);
 
-    if (contractTtc <= 0 && periodColl.ttc <= 0) continue;
+    if (contractTtc <= 0 && periodColl.ttc === 0) continue;
 
     totalContractHt += contractHt;
     totalContractTva += contractTva;

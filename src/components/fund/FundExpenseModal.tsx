@@ -18,7 +18,7 @@ import { Money } from '../ui/Format.tsx';
 import { MoneyInputHint } from '../ui/MoneyInputHint.tsx';
 import { useLanguage } from '../../contexts/LanguageContext.tsx';
 
-import { getAlgeriaTodayIso } from '../../utils/money.ts';
+import { getAlgeriaTodayIso, roundHalfUp } from '../../utils/money.ts';
 export interface FundSettlementTarget {
   entryId: string;
   workerId?: string;
@@ -117,7 +117,7 @@ export const FundExpenseModal: React.FC<FundExpenseModalProps> = ({
 
   const numQty = Math.max(0, Number(quantity) || 0);
   const numUnitPrice = Math.max(0, Number(unitPrice) || 0);
-  const computedFromQty = Math.round(numQty * numUnitPrice);
+  const computedFromQty = roundHalfUp(numQty * numUnitPrice);
   const isCreditMode = type === 'expense' && !settlementTarget && paymentMode === 'credit';
   const numAgreedTotal = isCreditMode
     ? entryMode === 'unit_qty'

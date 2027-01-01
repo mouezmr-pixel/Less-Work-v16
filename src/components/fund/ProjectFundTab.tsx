@@ -32,6 +32,7 @@ import {
   ownerRefundable,
 } from '../../utils/fund.ts';
 import { computeProjectProgress } from '../../utils/progress.ts';
+import { roundHalfUp } from '../../utils/money.ts';
 import { useToast } from '../ui/Toast.tsx';
 import { Button } from '../ui/Button.tsx';
 import { ActionMenu } from '../ui/ActionMenu.tsx';
@@ -261,7 +262,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
     const areaNum = Math.max(0, Number(editBuiltArea) || 0);
     const cpm2Num = Math.max(0, Number(editCostPerM2) || 0);
     const manualNum = Math.round(Number(editBudgetCost) || 0);
-    const cost = editBudgetMode === 'per_m2' ? Math.round(areaNum * cpm2Num) : manualNum;
+    const cost = editBudgetMode === 'per_m2' ? roundHalfUp(areaNum * cpm2Num) : manualNum;
     const pct = Number(editFeePct);
     if (cost <= 0 || (feeField === 'editable' && (isNaN(pct) || pct < 0 || pct > 100))) {
       toast.error(isFr ? 'Valeurs invalides' : 'قيم الميزانية أو النسبة غير صالحة');
@@ -293,7 +294,7 @@ export const ProjectFundTab: React.FC<ProjectFundTabProps> = ({
     try {
       const target = entries.find((e) => e.id === entryId);
       if (target?.type === 'expense' && summary.feeMethod !== 'monthly' && (summary.feeBasis ?? 'actual_expenses') === 'actual_expenses') {
-        const fee = Math.round((target.amountMinor * summary.supervisionRatePercent) / 100);
+        const fee = roundHalfUp((target.amountMinor * summary.supervisionRatePercent) / 100);
         const owed = fee - summary.deferredOfficeFee;
         if (fee > 0 && owed > 0 && !window.confirm(isFr
           ? `Après cette annulation, le bureau devra ${owed} DA à la caisse (honoraires déjà retirés). Continuer ?`

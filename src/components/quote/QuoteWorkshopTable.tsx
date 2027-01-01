@@ -1,6 +1,6 @@
 import React from 'react';
 import { FileItem } from '../../types/index.ts';
-import { calculateTaxBreakdown } from '../../utils/money.ts';
+import { calculateTaxBreakdown, roundHalfUp } from '../../utils/money.ts';
 import { Money } from '../ui/Format.tsx';
 import { formatNumber } from '../../utils/format.ts';
 import { AppLanguage } from '../../i18n/types.ts';
@@ -21,7 +21,7 @@ export const QuoteWorkshopTable: React.FC<Props> = ({ file, docLang }) => {
     b?.mode === 'manual' && b.manualAmount
       ? b.manualAmount
       : b?.builtArea && b?.estimatedCostPerM2
-      ? Math.round(b.builtArea * b.estimatedCostPerM2)
+      ? roundHalfUp(b.builtArea * b.estimatedCostPerM2)
       : file.contractValue || 0;
   const rate = file.serviceSnapshot?.value ?? 15;
   const basis = file.serviceSnapshot?.percentageBasis || 'actual_expenses';
@@ -30,9 +30,9 @@ export const QuoteWorkshopTable: React.FC<Props> = ({ file, docLang }) => {
   const monthlyAmount = file.serviceSnapshot?.monthlyAmount ?? rate;
   const feeEst = isMonthly
     ? months
-      ? Math.round(months * monthlyAmount)
+      ? roundHalfUp(months * monthlyAmount)
       : null
-    : Math.round((worksEst * rate) / 100);
+    : roundHalfUp((worksEst * rate) / 100);
   const feeTax =
     feeEst !== null && file.taxEnabled
       ? calculateTaxBreakdown(feeEst, {

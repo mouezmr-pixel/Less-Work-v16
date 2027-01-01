@@ -2,7 +2,7 @@ import { computeFileBalance } from '../../utils/money.ts';
 import React, { useState, useEffect } from 'react';
 import { CheckCircle, Clock, FolderSimple, MapPin, Calculator, Blueprint, PencilSimple } from '@phosphor-icons/react';
 import { FileItem, Client, Property, Addendum, Task, User, Settings, PercentageBasis, ArchitecturalBrief } from '../../types/index.ts';
-import { TransactionRecord, calculateTaxBreakdown } from '../../utils/money.ts';
+import { TransactionRecord, calculateTaxBreakdown, roundHalfUp } from '../../utils/money.ts';
 import { formatMoneyLTR } from '../../utils/format.ts';
 import { Area, Money, CodeText, DateText } from '../ui/Format.tsx';
 import { api } from '../../services/api.ts';
@@ -311,7 +311,7 @@ export const FileSummaryTab: React.FC<FileSummaryTabProps> = ({
       const cpm2Num = Math.max(0, Number(initCostPerM2) || 0);
       const manualNum = Math.max(0, Number(initBudgetAmount) || 0);
       const budgetNum =
-        initBudgetMode === 'per_m2' ? Math.round(areaNum * cpm2Num) : Math.round(manualNum);
+        initBudgetMode === 'per_m2' ? roundHalfUp(areaNum * cpm2Num) : Math.round(manualNum);
       const pctNum = initFeePercent.trim() === '' ? 15 : Math.max(0, Math.min(100, Number(initFeePercent) || 0));
       await api.updateFile(file.id, {
         fundEnabled: true,

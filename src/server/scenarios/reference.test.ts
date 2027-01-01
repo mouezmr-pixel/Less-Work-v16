@@ -1,7 +1,9 @@
-import '../test_env.ts'; // must stay first: isolates the database
+import { testDbFile } from '../test_env.ts'; // must stay first: isolates the database
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { db } from '../db.ts';
+import { db, DatabaseStore } from '../db.ts';
+import { FileStore } from '../storage/FileStore.ts';
+import { calculateDiscountedFee, calculateFeeTotal, calculateTaxBreakdown, roundHalfUp } from '../../utils/money.ts';
 import { calculateWorkshopMonths } from '../../utils/services.ts';
 import { integerToArabicWords } from '../../utils/tafqeet.ts';
 import { integerToFrenchWords } from '../../utils/tafqeetFr.ts';
@@ -11,9 +13,9 @@ import {
 
 /**
  * Group S: an independent second opinion on the money. Expected values come from exact fractions (BigInt) or from
- * figures worked out by hand, never from the project's own calculation functions. S-9x are proven deviations
- * that wait for the owner's decision (docs/ACCOUNTING_ASSUMPTIONS.md): marked `todo`, they fail without
- * failing the suite.
+ * figures worked out by hand, never from the project's own calculation functions. S-9x are the regression tests
+ * of the two deviations the owner asked to correct (docs/ACCOUNTING_ASSUMPTIONS.md): VAT collected after a fee
+ * cut and its refund, and halves of a dinar. A test marked `todo` proves a deviation that waits for a decision.
  */
 setupScenarioServer();
 
@@ -360,24 +362,224 @@ describe('S. مراجعة حسابية مستقلة', () => {
     });
   });
 
-  // ---- proven deviations awaiting a decision ----
-  test('S-90 خفض الأتعاب بعد التسديد ثم إرجاع الفارق: TVA المقبوضة تبقى TVA المبلغ المحتفظ به', { todo: 'قرار محاسبي' }, async () => {
-    const f = await office({ taxEnabled: true, taxRate: 19 }); // 119,000 TTC
-    await ok('PATCH', `/api/files/${f.id}`, { quoteStatus: 'accepted' });
-    await pay(f.id, 119_000);
-    await ok('POST', `/api/files/${f.id}/addenda`, { reason: 'تقليص', newArea: 50, newPricePerM2: 1000 }); // 59,500 TTC
-    await ok('POST', `/api/files/${f.id}/refunds`, { amount: 59_500, date: D });
-    const line = (await ok('GET', '/api/treasury/overview')).tvaSummary.files.find((x: any) => x.fileId === f.id);
-    assert.deepEqual([line.collectedTtcInPeriod, line.collectedTvaInPeriod], [59_500, 9_500]);
+  describe('TVA المقبوضة بعد خفض الأتعاب والإرجاع', () => {
+    const PERIODS = [['2025-01-01', '2025-03-31'], ['2025-04-01', '2025-06-30'], ['2025-07-01', '2025-09-30'], ['2025-10-01', '2025-12-31']];
+    const overview = (from?: string, to?: string) => ok('GET', `/api/treasury/overview${from ? `?from=${from}&to=${to}` : ''}`);
+    const collected = (t: any, id: string) => {
+      const line = t.tvaSummary.files.find((x: any) => x.fileId === id);
+      return line ? [line.collectedTtcInPeriod, line.collectedTvaInPeriod] : [0, 0];
+    };
+    const refund = (id: string, amount: number, date = D) => ok('POST', `/api/files/${id}/refunds`, { amount, date });
+    const resize = (id: string, newArea: number, newPricePerM2: number) => ok('POST', `/api/files/${id}/addenda`, { reason: 'تعديل المساحة', newArea, newPricePerM2 });
+    const reverse = (txId: string) => ok('POST', '/api/transactions/reverse', { originalTransactionId: txId, reversalReason: 'خطأ' });
+    /** 100 m² × 1000 + 19% = 119,000, accepted and paid in February 2025 */
+    const paidInFull = async () => {
+      const f = await office({ taxEnabled: true, taxRate: 19 });
+      await ok('PATCH', `/api/files/${f.id}`, { quoteStatus: 'accepted' });
+      assert.equal((await pay(f.id, 119_000, { date: '2025-02-10' })).status, 201);
+      return f;
+    };
+
+    test('S-90 خفض الأتعاب بعد التسديد ثم إرجاع الفارق: TVA المقبوضة تبقى TVA المبلغ المحتفظ به', async () => {
+      const f = await office({ taxEnabled: true, taxRate: 19 }); // 119,000 TTC
+      await ok('PATCH', `/api/files/${f.id}`, { quoteStatus: 'accepted' });
+      await pay(f.id, 119_000);
+      await resize(f.id, 50, 1000); // 59,500 TTC
+      await refund(f.id, 59_500);
+      assert.deepEqual(collected(await overview(), f.id), [59_500, 9_500]);
+    });
+
+    test('S-92 كل فترة تحمل ما جرى فيها: TVA الدفعة في فصل الدفع، وخصمها في فصل الإرجاع، ولو أُلغي الملف بعدها', async () => {
+      const f = await paidInFull();
+      const quarters = async () => {
+        const list = [];
+        for (const [from, to] of PERIODS) list.push(collected(await overview(from, to), f.id));
+        return list;
+      };
+      const firstQuarter = [[119_000, 19_000], [0, 0], [0, 0], [0, 0]];
+      assert.deepEqual(await quarters(), firstQuarter);
+      await resize(f.id, 50, 1000);
+      assert.deepEqual(await quarters(), firstQuarter, 'the cut alone moves no money: the quarter already declared stays');
+      await refund(f.id, 30_000, '2025-08-05');
+      await refund(f.id, 29_500, '2025-11-05');
+      const settled = [[119_000, 19_000], [0, 0], [-30_000, -4_790], [-29_500, -4_710]]; // 89,000 kept: 14,210.08 of VAT
+      assert.deepEqual(await quarters(), settled);
+      await ok('PATCH', `/api/files/${f.id}`, { status: 'closed', closeReason: 'project_stopped' });
+      assert.deepEqual(await quarters(), settled, 'a cancelled file still shows the VAT given back');
+
+      const g = await paidInFull();
+      await resize(g.id, 50, 1000);
+      await refund(g.id, 59_500, '2025-08-05');
+      await resize(g.id, 0, 1000); // nothing left to bill
+      assert.deepEqual(collected(await overview(...PERIODS[2]), g.id), [-59_500, -9_500]);
+    });
+
+    test('S-93 إلغاء الإرجاع بقيد عكسي يعيد TVA، والحركات الأصلية لا تتغير', async () => {
+      const f = await paidInFull();
+      const ledger = () => JSON.stringify(db.get().transactions.filter((t) => t.fileId === f.id));
+      await resize(f.id, 50, 1000);
+      const { transaction } = await refund(f.id, 59_500, '2025-08-05');
+      const written = ledger();
+      assert.deepEqual(collected(await overview(), f.id), [59_500, 9_500]);
+      assert.equal(ledger(), written, 'reading a report writes nothing');
+      await reverse(transaction.id);
+      assert.deepEqual(collected(await overview(), f.id), [119_000, 19_000]);
+      assert.ok(ledger().startsWith(written.slice(0, -1)), 'append only');
+    });
+
+    test('S-94 سبعون ملفًا بمسار عشوائي (خفض، إرجاع جزئي، عكس، توسعة، إلغاء): TVA والنقد والباقي والربحية = المرجع', async () => {
+      const rnd = random(23);
+      const pick = <T,>(l: T[]) => l[Math.floor(rnd() * l.length)];
+      const day = (q4: number) => `2025-${String(q4 * 3 + 1 + Math.floor(rnd() * 3)).padStart(2, '0')}-${10 + Math.floor(rnd() * 18)}`;
+      const before: any[] = [];
+      for (const [from, to] of PERIODS) before.push(await overview(from, to));
+      const profitOf = async () => (await ok('GET', '/api/projects-management/profitability')).projects;
+      const book: { id: string; terms: Terms; moves: { date: string; amount: number }[]; cancelled: boolean }[] = [];
+      let partial = 0;
+      for (let i = 0; i < 70; i++) {
+        const terms: Terms = {
+          area: (80 + rnd() * 500).toFixed(2), price: pick([650, 750, 900, 1100, 1250]), vat: pick([0, 9, 19, 19]),
+          ...(rnd() < 0.3 ? { discount: { type: 'percent' as const, value: pick([5, 7.5, 12.5]) } } : {}),
+        };
+        const f = await office(body(terms));
+        await ok('PATCH', `/api/files/${f.id}`, { quoteStatus: 'accepted' });
+        const row = { id: f.id, terms, moves: [] as { date: string; amount: number }[], cancelled: false };
+        const kept = () => row.moves.reduce((a, m) => a + m.amount, 0);
+        const payment = async (amount: number, q4: number) => {
+          if (amount <= 0) return;
+          const date = day(q4);
+          const r = await pay(f.id, amount, { date });
+          assert.equal(r.status, 201, JSON.stringify(r.body));
+          row.moves.push({ date, amount });
+        };
+        const area = async (factor: number) => {
+          row.terms.area = (Number(row.terms.area) * factor).toFixed(2);
+          await resize(f.id, Number(row.terms.area), row.terms.price);
+        };
+        const due = bill(terms).ttc;
+        await payment(Math.floor(due * rnd() * 0.6), 0);
+        await payment(rnd() < 0.7 ? due - kept() : Math.floor((due - kept()) * rnd()), 1);
+        await area(0.3 + rnd() * 0.5);
+        const surplus = kept() - bill(row.terms).ttc;
+        if (surplus > 1) {
+          const amount = rnd() < 0.6 ? surplus : Math.ceil(surplus * rnd());
+          if (amount < surplus) partial++;
+          if (rnd() < 0.3) await reverse((await refund(f.id, amount, day(2))).transaction.id);
+          if (rnd() < 0.9) {
+            const date = day(2);
+            await refund(f.id, amount, date);
+            row.moves.push({ date, amount: -amount });
+          }
+        }
+        if (rnd() < 0.4) {
+          await area(1.2 + rnd());
+          await payment(Math.floor((bill(row.terms).ttc - kept()) * rnd()), 3);
+        } else if (rnd() < 0.3 && kept() === bill(row.terms).ttc) {
+          await ok('PATCH', `/api/files/${f.id}`, { status: 'closed', closeReason: 'project_stopped' });
+          row.cancelled = true;
+        }
+        book.push(row);
+      }
+      assert.ok(partial > 10 && book.some((r) => r.cancelled), 'the sample covers partial refunds and cancellations');
+
+      const sum = (l: number[]) => l.reduce((a, b) => a + b, 0);
+      const vatOf = (row: (typeof book)[number], until: string) => vatInside(sum(row.moves.filter((m) => m.date <= until).map((m) => m.amount)), row.terms.vat!);
+      for (const [k, [from, to]] of PERIODS.entries()) {
+        const t = await overview(from, to);
+        const dayBefore = new Date(Date.parse(from) - 86_400_000).toISOString().slice(0, 10);
+        let cash = 0;
+        let vat = 0;
+        for (const row of book) {
+          const want = [sum(row.moves.filter((m) => m.date >= from && m.date <= to).map((m) => m.amount)), vatOf(row, to) - vatOf(row, dayBefore)];
+          if (row.terms.vat) assert.deepEqual(collected(t, row.id), want, `${from} ${JSON.stringify(row)}`);
+          cash += want[0];
+          vat += want[1];
+        }
+        const grew = (get: (x: any) => number) => get(t) - get(before[k]);
+        assert.equal(grew((x) => x.inflows.collectedStudyGross), cash);
+        assert.equal(grew((x) => x.result.netCashInBox), cash);
+        assert.equal(grew((x) => x.inflows.collectedTvaPortion), vat);
+        assert.equal(grew((x) => x.inflows.collectedStudyNetHt), cash - vat);
+        assert.deepEqual([t.tvaSummary.totalCollectedTvaInPeriod, t.inflows.collectedTvaPortion], Array(2).fill(t.inflows.collectedStudyGross - t.inflows.collectedStudyNetHt), 'every total of the report agrees');
+        assert.equal(sum(t.inflows.items.map((x: any) => x.tvaAmount)), t.inflows.collectedTvaPortion);
+      }
+      const profits = await profitOf();
+      for (const row of book) {
+        const want = bill(row.terms);
+        const kept = sum(row.moves.map((m) => m.amount));
+        const b = await finance(row.id);
+        assert.deepEqual([b.agreedFee, b.totalPaid, b.remainingBalance, b.overpaidAmount], [want.ttc, kept, Math.max(0, want.ttc - kept), Math.max(0, kept - want.ttc)]);
+        assert.equal(profits.find((x: any) => x.fileId === row.id)?.officeStudyRevenueHT, row.cancelled ? undefined : want.ht);
+      }
+    });
   });
 
-  test('S-91 مساحة × سعر عند نصف الدينار تمامًا: 50.23 × 1250 = 62787.5 ← 62788', { todo: 'قرار محاسبي' }, async () => {
-    const wrong: string[] = [];
-    for (const [area, price] of [['50.05', 650], ['50.23', 1250], ['50.41', 550]] as [string, number][]) {
-      const f = await office({ area_m2: Number(area), price_per_m2: price });
-      const want = bill({ area, price }).ttc;
-      if (f.fee_total !== want) wrong.push(`${area}×${price}: ${f.fee_total} بدل ${want}`);
-    }
-    assert.deepEqual(wrong, []);
+  // Found while checking S-90. It changes what a client is owed, so it waits for the owner's decision.
+  test('S-98 أتعاب خُفضت إلى 0 بعد الدفع: المدفوع كله زائد للزبون ويمكن إرجاعه', { todo: 'قرار محاسبي' }, async () => {
+    const f = await office();
+    await ok('PATCH', `/api/files/${f.id}`, { quoteStatus: 'accepted' });
+    await pay(f.id, 100_000);
+    await ok('POST', `/api/files/${f.id}/addenda`, { reason: 'تنازل', newArea: 0, newPricePerM2: 1000 });
+    assert.equal((await finance(f.id)).overpaidAmount, 100_000);
+  });
+
+  describe('نصف الدينار يُدوَّر إلى الأعلى', () => {
+    test('S-91 مساحة × سعر عند نصف الدينار تمامًا: 50.23 × 1250 = 62787.5 ← 62788', async () => {
+      const wrong: string[] = [];
+      for (const [area, price] of [['50.05', 650], ['50.23', 1250], ['50.41', 550]] as [string, number][]) {
+        const f = await office({ area_m2: Number(area), price_per_m2: price });
+        const want = bill({ area, price }).ttc;
+        if (f.fee_total !== want) wrong.push(`${area}×${price}: ${f.fee_total} بدل ${want}`);
+      }
+      assert.deepEqual(wrong, []);
+    });
+
+    test('S-95 كل خطوة حساب = الكسر الصحيح: 400 ألف حالة عشوائية، وكل أنصاف الدينار حتى 1000 م²', () => {
+      const rnd = random(31);
+      const dec = (max: number, digits: number) => (rnd() * max).toFixed(digits);
+      const check = (got: number, want: number, label: string) => got === want || assert.equal(got, want, label);
+      for (let i = 0; i < 100_000; i++) {
+        const area = dec(2000, 2);
+        const price = dec(5000, i % 3 === 0 ? 2 : 0);
+        check(calculateFeeTotal(Number(area), Number(price)), halfUp(mul(q(area), q(price))), `${area} × ${price}`);
+        const amount = Math.floor(10 ** (rnd() * 11));
+        const rate = dec(100, i % 3);
+        check(calculateDiscountedFee(amount, { discountType: 'percent', discountValue: Number(rate) }).discountAmountHt, percentOf(amount, rate), `${amount} − ${rate}%`);
+        check(calculateTaxBreakdown(amount, { taxEnabled: true, taxRate: Number(rate) }).taxAmount, percentOf(amount, rate), `${amount} + ${rate}%`);
+        check(roundHalfUp((amount * 19) / 119), vatInside(amount, 19), `VAT inside ${amount}`);
+      }
+      let halves = 0;
+      for (let hundredths = 1; hundredths <= 100_000; hundredths++) {
+        for (const price of [550, 650, 750, 850, 950, 1050, 1150, 1250, 1350]) {
+          if ((hundredths * price) % 100 !== 50) continue;
+          halves++;
+          check(calculateFeeTotal(hundredths / 100, price), (hundredths * price + 50) / 100, `${hundredths / 100} × ${price}`);
+        }
+      }
+      assert.ok(halves > 100_000);
+      // Just under a half still goes down
+      for (const [value, want] of [[0.4999, 0], [62_787.4999, 62_787], [999_999_999.499, 999_999_999], [-2.5, -2], [-2.6, -3], [0, 0]]) assert.equal(roundHalfUp(value), want);
+    });
+
+    test('S-96 تقدير البناء بالمتر يتبع القاعدة نفسها', async () => {
+      const f = await workshop();
+      await ok('PATCH', `/api/files/${f.id}/workshop-estimate`, { mode: 'per_m2', builtArea: 50.23, estimatedCostPerM2: 1250 });
+      assert.deepEqual([stored(f.id).contractValue, stored(f.id).estimatedBudget!.result], [62_788, 62_788]);
+    });
+
+    test('S-97 ملف قديم مسدد بالتدوير السابق يبقى كما هو: لا دين بدينار، ولا تعديل على حركاته', async () => {
+      const f = await office({ area_m2: 50.23, price_per_m2: 1250 });
+      Object.assign(stored(f.id), { grossAmountHt: 62_787, fee_ht: 62_787, fee_total: 62_787, quoteStatus: 'accepted' }); // as the former version stored it
+      await pay(f.id, 62_787);
+      const ledger = JSON.stringify(db.get().transactions);
+      db.save();
+      const reopened = new DatabaseStore(new FileStore(testDbFile));
+      await reopened.ready();
+      assert.equal(reopened.get().files.find((x) => x.id === f.id)!.fee_total, 62_787, 'a restart recomputes nothing');
+      await ok('PATCH', `/api/files/${f.id}`, { title: 'عنوان جديد' });
+      const b = await finance(f.id);
+      assert.deepEqual([b.agreedFee, b.remainingBalance, b.overpaidAmount, b.isFullySettled], [62_787, 0, 0, true]);
+      assert.equal(JSON.stringify(db.get().transactions), ledger);
+    });
   });
 });
