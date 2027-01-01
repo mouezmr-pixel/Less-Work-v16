@@ -58,6 +58,7 @@ export async function runMaintenance(
       throw new Error('Audit archive verification failed; nothing was removed from the database');
     }
     data.auditLogs = logs.slice(0, keep);
+    data.auditArchives = [...(data.auditArchives ?? []), key];
     report.archivedAuditLogs = old.length;
     report.archiveKey = key;
     changed = true;

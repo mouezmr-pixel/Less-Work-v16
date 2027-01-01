@@ -3,7 +3,7 @@ import { Response } from 'express';
 import crypto from 'node:crypto';
 import { db } from '../db.ts';
 import { User, UserRole, Invitation } from '../../types/index.ts';
-import { hashPassword, MAX_PASSWORD_LENGTH, generateRandomToken32 } from '../auth.ts';
+import { hashPassword, setPassword, MAX_PASSWORD_LENGTH, generateRandomToken32 } from '../auth.ts';
 import {
   AuthenticatedRequest,
   sanitizeUser,
@@ -13,6 +13,11 @@ import {
   requireStaff,
   cleanOptionalString,
 } from './shared.ts';
+
+/** Records keep the author's name, not the account: an old name must still lead back to its account. */
+function rememberName(user: User, before: string, after: string) {
+  if (before !== after) user.formerNames = [...new Set([...(user.formerNames ?? []), before])];
+}
 
 export function registerUsersRoutes(app: Express): void {
   // Users management (restricted to manager only, never return passwordHash)
@@ -55,7 +60,7 @@ export function registerUsersRoutes(app: Express): void {
         return res.status(404).json({ error: 'المستخدم المستهدف غير موجود' });
       }
 
-      targetUser.passwordHash = hashPassword(newPassword);
+      setPassword(targetUser, newPassword);
       db.revokeAllSessions(targetUser.id);
       db.save();
 
@@ -76,7 +81,7 @@ export function registerUsersRoutes(app: Express): void {
     const { username, displayName, role, phone, password, monthlyCostDzd, standardMonthlyHours, targetWeeklyTasks } =
       req.body || {};
 
-    if (!username || !displayName || !role || typeof username !== 'string' || typeof displayName !== 'string') {
+    if (typeof username !== 'string' || !username.trim() || typeof displayName !== 'string' || !displayName.trim() || !role) {
       return res.status(400).json({ error: 'جميع الحقول مطلوبة' });
     }
     // Only real staff roles can be created here (client accounts have their own flow)
@@ -192,10 +197,14 @@ export function registerUsersRoutes(app: Express): void {
       if (duplicate) {
         return res.status(400).json({ error: 'اسم المستخدم مسجل مسبقاً لموظف آخر' });
       }
+      rememberName(targetUser, targetUser.username, username.trim());
       targetUser.username = username.trim();
     }
 
-    if (displayName !== undefined) targetUser.displayName = displayName.trim();
+    if (displayName !== undefined) {
+      rememberName(targetUser, targetUser.displayName, displayName.trim());
+      targetUser.displayName = displayName.trim();
+    }
     if (phone !== undefined) {
       targetUser.phone = phone ? phone.trim() : undefined;
     }
@@ -233,15 +242,10 @@ export function registerUsersRoutes(app: Express): void {
       // Check history:
       const hasFiles = data.files.some((f) => f.ownerId === targetUser.id);
       const hasTasks = data.tasks.some((t) => t.ownerId === targetUser.id || (t as any).assignedTo === targetUser.id);
-      const hasFund = (data.fundEntries || []).some(
-        (e) => e.createdBy === targetUser.displayName || e.createdBy === targetUser.username
-      );
-      const hasTx = data.transactions.some(
-        (t) => (t as any).createdBy === targetUser.displayName || (t as any).author === targetUser.displayName
-      );
-      const hasAudit = data.auditLogs.some(
-        (a) => a.performedBy === targetUser.displayName || a.performedBy === targetUser.username
-      );
+      const names = new Set([targetUser.displayName, targetUser.username, ...(targetUser.formerNames ?? [])]);
+      const hasFund = (data.fundEntries || []).some((e) => e.createdBy && names.has(e.createdBy));
+      const hasTx = data.transactions.some((t: any) => names.has(t.createdBy) || names.has(t.author));
+      const hasAudit = data.auditLogs.some((a) => names.has(a.performedBy));
 
       if (hasFiles || hasTasks || hasFund || hasTx || hasAudit) {
         return res.status(400).json({
@@ -323,6 +327,7 @@ export function registerUsersRoutes(app: Express): void {
     (req: AuthenticatedRequest, res: Response) => {
       const targetUserId = req.params.id;
       const { isDisabled } = req.body;
+      if (typeof isDisabled !== 'boolean') return res.status(400).json({ error: 'حالة الحساب غير صالحة' });
       const data = db.get();
 
       const targetUser = data.users.find((u) => u.id === targetUserId);
@@ -334,7 +339,7 @@ export function registerUsersRoutes(app: Express): void {
         return res.status(400).json({ error: 'لا يمكنك تعطيل حسابك الخاص' });
       }
 
-      targetUser.isDisabled = Boolean(isDisabled);
+      targetUser.isDisabled = isDisabled;
       if (targetUser.isDisabled) {
         db.revokeAllSessions(targetUser.id);
       }
@@ -538,7 +543,8 @@ export function registerUsersRoutes(app: Express): void {
       }
 
       if (
-        !username ||
+        typeof username !== 'string' ||
+        !username.trim() ||
         !password ||
         typeof password !== 'string' ||
         password.length < 8 ||

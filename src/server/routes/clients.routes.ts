@@ -427,7 +427,8 @@ export function registerClientsRoutes(app: Express): void {
       }
 
       const { isDisabled } = req.body;
-      clientUser.isDisabled = Boolean(isDisabled);
+      if (typeof isDisabled !== 'boolean') return res.status(400).json({ error: 'حالة الحساب غير صالحة' });
+      clientUser.isDisabled = isDisabled;
 
       if (clientUser.isDisabled) {
         db.revokeAllSessions(clientUser.id);
@@ -458,7 +459,8 @@ export function registerClientsRoutes(app: Express): void {
       }
 
       const { allowPortalLink } = req.body;
-      client.allowPortalLink = Boolean(allowPortalLink);
+      if (typeof allowPortalLink !== 'boolean') return res.status(400).json({ error: 'صلاحية الرابط غير صالحة' });
+      client.allowPortalLink = allowPortalLink;
       client.updatedAt = new Date().toISOString();
       db.save();
 

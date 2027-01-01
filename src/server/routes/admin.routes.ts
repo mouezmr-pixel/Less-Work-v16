@@ -54,6 +54,36 @@ function applySettingsPatch(current: any, body: any) {
   return next;
 }
 
+/** Settings feed every quote and fee: an unknown value is refused, never stored or quietly replaced. */
+function settingsPatchError(body: any): string | null {
+  const given = (key: string) => body[key] !== undefined;
+  const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  for (const key of ['officeName', 'officeNameFr', 'officeTitleArabic', 'managerName', 'address', 'wilaya', 'phone', 'email', 'bankAccountRIB', 'quoteFooterNotes', 'taxLabel']) {
+    if (given(key) && typeof body[key] !== 'string') return `الحقل ${key} يجب أن يكون نصاً`;
+  }
+  if (given('monthCountingMethod') && !['started_month', 'full_months_only'].includes(body.monthCountingMethod)) {
+    return 'طريقة احتساب الأشهر غير صالحة';
+  }
+  if (given('defaultTaxRate')) {
+    const rate = body.defaultTaxRate;
+    if (rate === null || rate === '' || !(Number(rate) >= 0 && Number(rate) <= 100)) return 'نسبة الرسم يجب أن تكون بين 0 و100';
+  }
+  for (const key of ['defaultTaxEnabled', 'allowAccountRequests']) {
+    if (given(key) && typeof body[key] !== 'boolean') return `قيمة الإعداد ${key} غير صالحة`;
+  }
+  if (given('fiscalIds') && !(isRecord(body.fiscalIds) && Object.values(body.fiscalIds).every((v) => typeof v === 'string'))) {
+    return 'المعرفات الجبائية غير صالحة';
+  }
+  if (given('suggestedPrices') && !(isRecord(body.suggestedPrices) && Object.values(body.suggestedPrices).every((v) => typeof v === 'number' && v >= 0))) {
+    return 'الأسعار المقترحة غير صالحة';
+  }
+  if (given('defaultWorkshopChapters')) {
+    const chapters = body.defaultWorkshopChapters;
+    if (!Array.isArray(chapters) || chapters.length === 0) return 'يجب أن يحتوي القالب على فصل واحد على الأقل';
+  }
+  return null;
+}
+
 export function registerAdminRoutes(app: Express): void {
   // -------------------------------------------------------------
   // Settings (Protected with authMiddleware)
@@ -83,6 +113,8 @@ export function registerAdminRoutes(app: Express): void {
 
   app.put('/api/settings', authMiddleware, requireRoles(['manager']), (req: AuthenticatedRequest, res: Response) => {
     const data = db.get();
+    const invalid = settingsPatchError(req.body || {});
+    if (invalid) return res.status(400).json({ error: invalid });
     data.settings = applySettingsPatch(data.settings, req.body);
     db.save();
     db.logAudit(
@@ -97,6 +129,8 @@ export function registerAdminRoutes(app: Express): void {
 
   app.patch('/api/settings', authMiddleware, requireRoles(['manager']), (req: AuthenticatedRequest, res: Response) => {
     const data = db.get();
+    const invalid = settingsPatchError(req.body || {});
+    if (invalid) return res.status(400).json({ error: invalid });
     data.settings = applySettingsPatch(data.settings, req.body);
     db.save();
     db.logAudit(

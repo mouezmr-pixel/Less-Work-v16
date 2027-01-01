@@ -20,7 +20,7 @@ import {
 } from '../types/index.ts';
 import { TransactionRecord } from '../utils/money.ts';
 import { getInitialSeedData, hashToken, defaultSettings } from './seed.ts';
-import { SessionRecord, generateSessionToken, hashToken as sha256Hash, hashPassword, verifyPassword } from './auth.ts';
+import { SessionRecord, generateSessionToken, hashToken as sha256Hash, hashPassword, setPassword, verifyPassword } from './auth.ts';
 import { getDefaultServices, INITIAL_SERVICES } from '../utils/services.ts';
 import { getDefaultWorkshopChapters } from '../utils/fund.ts';
 import { StorageStore, OptimisticLockError, BackupSummary } from './storage/types.ts';
@@ -53,6 +53,8 @@ export interface AppDatabase {
   officeExpenses?: OfficeOperatingExpense[];
   /** Files of deleted documents, kept while a backup may still bring the record back (see blobTrash.ts). */
   deletedBlobs?: { key: string; deletedAt: string }[];
+  /** Files holding the audit entries moved out of this document (see maintenance.ts). */
+  auditArchives?: string[];
 }
 
 /**
@@ -426,7 +428,7 @@ export class DatabaseStore {
     }
 
     if (manager) {
-      manager.passwordHash = hashPassword(rawPassword);
+      setPassword(manager, rawPassword);
       manager.isDisabled = false;
     } else {
       manager = {

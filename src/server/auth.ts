@@ -254,6 +254,16 @@ export class SimpleIpRateLimiter {
 export const inviteRateLimiter = new SimpleIpRateLimiter(15, 15 * 60 * 1000);
 export const requestAccessRateLimiter = new SimpleIpRateLimiter(5, 15 * 60 * 1000);
 
+/** Every way of changing a password goes through here: a reset link issued earlier must die with the old one. */
+export function setPassword(
+  user: { passwordHash?: string; resetTokenHash?: string; resetTokenExpiresAt?: string },
+  password: string
+) {
+  user.passwordHash = hashPassword(password);
+  delete user.resetTokenHash;
+  delete user.resetTokenExpiresAt;
+}
+
 export function generateRandomToken32(): { rawToken: string; tokenHash: string } {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashToken(rawToken);

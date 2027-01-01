@@ -181,9 +181,10 @@ export function registerServicesRoutes(app: Express): void {
           service.monthlyAmount = val;
         }
       }
-      if (percentageBasis !== undefined) {
-        service.percentageBasis = service.pricingMethod === 'percentage' ? percentageBasis : undefined;
-      }
+      if (percentageBasis !== undefined) service.percentageBasis = percentageBasis;
+      // What belongs to the previous pricing method does not survive the change.
+      if (service.pricingMethod !== 'percentage') delete service.percentageBasis;
+      if (service.pricingMethod !== 'monthly') delete service.monthlyAmount;
       if (estimatedCostPerM2 !== undefined) {
         service.estimatedCostPerM2 =
           estimatedCostPerM2 === '' || estimatedCostPerM2 === null ? undefined : Number(estimatedCostPerM2);

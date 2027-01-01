@@ -17,6 +17,8 @@ export interface User {
   monthlyCostDzd?: number;
   standardMonthlyHours?: number;
   targetWeeklyTasks?: number;
+  /** Names this account signed records with before being renamed. */
+  formerNames?: string[];
   createdAt: string;
 }
 

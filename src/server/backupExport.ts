@@ -14,7 +14,7 @@ export function registerBackupExport(app: Express) {
     if (!crypto.timingSafeEqual(hash(String(req.headers['x-backup-token'] || '')), hash(token))) return void res.sendStatus(404);
     try {
       const data = db.get();
-      const keys = new Set<string>();
+      const keys = new Set<string>(data.auditArchives);
       JSON.stringify(data, (k, v) => {
         if ((k === 'storageKey' || k === 'receiptPhotoKey') && typeof v === 'string') keys.add(v);
         return v;

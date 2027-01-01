@@ -4,12 +4,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import express from 'express';
 import crypto from 'node:crypto';
 import { db, DatabaseStore, hashToken } from '../db.ts';
+import { verifyPassword } from '../auth.ts';
 import { PostgresStore } from '../storage/PostgresStore.ts';
 import { FileStore } from '../storage/FileStore.ts';
 import { FakeSupabaseClient } from '../storage/fakePostgresClient.ts';
-import { getBlobStore, setBlobStore, MemoryBlobStore } from '../blobstore/index.ts';
+import { getBlobStore, setBlobStore, LocalBlobStore, MemoryBlobStore } from '../blobstore/index.ts';
+import { registerBackupExport } from '../backupExport.ts';
+import { runMaintenance } from '../maintenance.ts';
 import { purgeDeletedBlobs } from '../blobTrash.ts';
 import type { StorageStore } from '../storage/types.ts';
 import { setupScenarioServer, api, ok, office, pay, deposit, expense, addSession, userId, D } from './harness.ts';
@@ -387,5 +393,87 @@ describe('L. تعذّر الكتابة على القرص (المخزن المح�
     assert.equal((await pay(f.id, 9_000)).status, 201);
     const onDisk = JSON.parse(fs.readFileSync(process.env.DATA_FILE!, 'utf-8'));
     assert.deepEqual(onDisk.transactions.filter((t: any) => t.fileId === f.id).map((t: any) => t.amountMinor), [9_000]);
+  });
+});
+
+describe('O. أداة استرجاع كلمة مرور المسير من سطر الأوامر', () => {
+  const run = (file: string, limit: string) =>
+    spawnSync('bash', ['-c', `ulimit -f ${limit}; exec node --import tsx src/server/scripts/reset-password.ts -u boss -p 'Recovered2026!'`], {
+      env: { ...process.env, DATA_FILE: file, NODE_ENV: 'test', SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '' },
+      encoding: 'utf-8',
+    });
+  const officeFile = () => {
+    const file = path.join(tmp('cli'), 'app_db.json');
+    const store = new DatabaseStore(new FileStore(file));
+    store.get().users = [{ id: 'u1', username: 'boss', displayName: 'المسير', role: 'manager', passwordHash: 'old', createdAt: D } as any];
+    store.save();
+    return file;
+  };
+  const savedHash = (file: string) => JSON.parse(fs.readFileSync(file, 'utf-8')).users[0].passwordHash;
+
+  test('O-01 تحفظ كلمة المرور الجديدة', () => {
+    const file = officeFile();
+    const r = run(file, 'unlimited');
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(verifyPassword('Recovered2026!', savedHash(file)));
+  });
+
+  test('O-02 إذا تعذر الحفظ لا تعلن النجاح', () => {
+    const file = officeFile();
+    const r = run(file, '1'); // no file larger than 1 KB can be written
+    assert.equal(savedHash(file), 'old');
+    assert.notEqual(r.status, 0);
+    assert.ok(!r.stdout.includes('✅'), r.stdout);
+  });
+});
+
+describe('P. النسخة الكاملة خارج الخادم: تصدير ثم فتح على حاسوب آخر', () => {
+  const TOKEN = 'export-token-'.padEnd(40, 'x');
+  const exported = async (dir: string, token = TOKEN) => {
+    process.env.BACKUP_TOKEN = TOKEN;
+    const site = express();
+    registerBackupExport(site);
+    delete process.env.BACKUP_TOKEN;
+    const server = site.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const url = `http://127.0.0.1:${(server.address() as any).port}`;
+    try {
+      const child = spawn('node', ['scripts/backup.mjs', url, token, dir]);
+      const [code] = await once(child, 'exit');
+      return code as number;
+    } finally {
+      server.close();
+    }
+  };
+
+  test('P-01 البيانات وملفات الوثائق والوصولات وأرشيف التدقيق تعود كلها', async () => {
+    const f = await office({ projectFundEnabled: true });
+    const doc = await ok('POST', `/api/files/${f.id}/documents`, { title: 'رخصة', docType: 'plans', ...PDF('original') });
+    await expense(f.id, 1_000, { receiptPhotoUrl: PHOTO });
+    db.get().auditLogs.push({ id: 'aud-oldest', entityType: 'file', entityId: 'x', action: 'أقدم أثر', performedBy: 'م', details: '', timestamp: D } as any);
+    const report = await runMaintenance(db, getBlobStore(), { auditArchiveThreshold: 1, keepAuditLogs: 1 });
+    assert.ok(report.archivedAuditLogs > 0);
+
+    const dir = tmp('export');
+    assert.equal(await exported(dir), 0);
+    const file = path.join(dir, fs.readdirSync(dir)[0]);
+    const target = path.join(dir, 'office');
+    const r = spawnSync('node', ['scripts/restore-local.mjs', file, target], { encoding: 'utf-8' });
+    assert.equal(r.status, 0, r.stderr);
+
+    const copy = new DatabaseStore(new FileStore(path.join(target, 'app_db.json')));
+    const blobs = new LocalBlobStore(path.join(target, 'blobs'));
+    assert.deepEqual(JSON.parse(JSON.stringify(copy.get().files)), JSON.parse(JSON.stringify(db.get().files)));
+    const key = copy.get().documents.find((d) => d.id === doc.id)!.storageKey!;
+    assert.ok((await blobs.get(key))!.toString().includes('original'));
+    assert.ok(await blobs.get(copy.get().fundEntries.find((e) => e.fileId === f.id && e.receiptPhotoKey)!.receiptPhotoKey!));
+    const archive = await blobs.get(report.archiveKey!);
+    assert.ok(archive?.toString().includes('aud-oldest'), 'the archived audit log is part of the backup');
+  });
+
+  test('P-02 رمز خاطئ لا يكشف حتى وجود المسار', async () => {
+    const dir = tmp('export');
+    assert.notEqual(await exported(dir, 'wrong'), 0);
+    assert.equal(fs.readdirSync(dir).length, 0);
   });
 });

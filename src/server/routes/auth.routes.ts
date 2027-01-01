@@ -5,6 +5,7 @@ import { db, hashToken } from '../db.ts';
 import { User, Client, AccessRequest } from '../../types/index.ts';
 import {
   hashPassword,
+  setPassword,
   verifyPasswordAsync,
   burnPasswordCheck,
   MAX_PASSWORD_LENGTH,
@@ -67,7 +68,7 @@ export function registerAuthRoutes(app: Express): void {
     }
 
     const { username, displayName, phone, password } = req.body || {};
-    if (!username || !displayName || typeof username !== 'string' || typeof displayName !== 'string') {
+    if (typeof username !== 'string' || !username.trim() || typeof displayName !== 'string' || !displayName.trim()) {
       return res.status(400).json({ error: 'اسم المستخدم والاسم الكامل مطلوبان' });
     }
 
@@ -252,7 +253,7 @@ export function registerAuthRoutes(app: Express): void {
     }
 
     const { fullName, username, password, phone } = req.body;
-    if (!fullName || !username || !password) {
+    if (typeof fullName !== 'string' || !fullName.trim() || typeof username !== 'string' || !username.trim() || !password) {
       return res.status(400).json({ error: 'الاسم الكامل، اسم المستخدم وكلمة المرور مطلوبة' });
     }
 
@@ -429,9 +430,7 @@ export function registerAuthRoutes(app: Express): void {
       return res.status(404).json({ error: 'رابط إعادة التعيين غير صالح أو منتهي الصلاحية' });
     }
 
-    user.passwordHash = hashPassword(newPassword);
-    user.resetTokenHash = undefined;
-    user.resetTokenExpiresAt = undefined;
+    setPassword(user, newPassword);
     db.revokeAllSessions(user.id);
     db.save();
 
@@ -498,7 +497,7 @@ export function registerAuthRoutes(app: Express): void {
         return res.status(404).json({ error: 'المستخدم غير موجود' });
       }
 
-      dbUser.passwordHash = hashPassword(newPassword);
+      setPassword(dbUser, newPassword);
 
       // Revoke all other sessions for this user
       const authHeader = req.headers.authorization;

@@ -19,6 +19,11 @@ function taskInputError(body: any, data: { users: { id: string; role: string }[]
   for (const key of ['nextStep', 'blockedReason']) {
     if (body[key] !== undefined && body[key] !== null && typeof body[key] !== 'string') return `قيمة الحقل ${key} غير صالحة`;
   }
+  for (const key of ['weight', 'weightPercent', 'estimatedHours', 'actualHours']) {
+    const value = body[key];
+    if (value === undefined || value === null || value === '') continue; // empty = no value
+    if (!(Number(value) >= 0)) return 'الوزن والساعات يجب أن تكون أرقامًا موجبة أو صفرًا';
+  }
   if (body.dueDate && !isValidIsoDate(body.dueDate)) return 'تاريخ المهمة غير صالح (YYYY-MM-DD)';
   if (body.ownerId && !data.users.some((u) => u.id === body.ownerId && u.role !== 'client')) return 'المكلف بالمهمة غير موجود';
   if (body.contractorId && !(data.workers || []).some((w) => w.id === body.contractorId)) return 'الحرفي المحدد غير موجود';

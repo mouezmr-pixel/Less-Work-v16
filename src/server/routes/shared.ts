@@ -17,6 +17,7 @@ export function sanitizeUser(user: User, options?: { includeCosts?: boolean }): 
     passwordHash,
     resetTokenHash,
     resetTokenExpiresAt,
+    formerNames,
     monthlyCostDzd,
     standardMonthlyHours,
     targetWeeklyTasks,

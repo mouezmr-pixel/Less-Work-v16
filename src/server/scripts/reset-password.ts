@@ -8,7 +8,7 @@
  */
 import readline from 'node:readline';
 import { db } from '../db.ts';
-import { hashPassword } from '../auth.ts';
+import { hashPassword, setPassword } from '../auth.ts';
 
 class Prompter {
   private rl: readline.Interface;
@@ -121,7 +121,7 @@ async function main() {
   let user = data.users.find((u) => u.username.toLowerCase().trim() === cleanUsername);
 
   if (user) {
-    user.passwordHash = hashPassword(password);
+    setPassword(user, password);
     user.isDisabled = false;
   } else {
     // Create new manager account if it does not exist
@@ -150,7 +150,7 @@ async function main() {
   );
 
   db.save();
-  await db.flush();
+  await db.flushOrThrow(); // never announce a password that was not stored
 
   console.log('\n======================================================');
   console.log(`✅ تم بنجاح تعيين كلمة المرور للمستخدم '${user.username}'.`);

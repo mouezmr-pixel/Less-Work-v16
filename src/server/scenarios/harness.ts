@@ -19,6 +19,7 @@ export const userId = (role: string) => `sc-${role}`;
 
 let server: http.Server;
 let baseUrl = '';
+export const baseUrlOf = () => baseUrl;
 const tokens: Record<string, string> = {};
 let counter = 0;
 export const worker = { a: 'sc-worker-a', b: 'sc-worker-b' };
