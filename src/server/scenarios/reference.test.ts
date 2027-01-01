@@ -8,7 +8,7 @@ import { calculateWorkshopMonths } from '../../utils/services.ts';
 import { integerToArabicWords } from '../../utils/tafqeet.ts';
 import { integerToFrenchWords } from '../../utils/tafqeetFr.ts';
 import {
-  setupScenarioServer, ok, office, workshop, pay, finance, fund, deposit, expense, withdraw, ownerRefund, stored, dayOffset, userId, D,
+  setupScenarioServer, ok, office, workshop, pay, finance, fund, deposit, expense, withdraw, ownerRefund, stored, dayOffset, today, userId, D,
 } from './harness.ts';
 
 /**
@@ -38,7 +38,7 @@ function bill(t: Terms) {
   return { gross, discount, ht, tva, ttc: ht + tva };
 }
 /** The VAT inside an amount that includes it. */
-const vatInside = (ttc: number, rate: number) => halfUp([BigInt(ttc) * BigInt(rate), BigInt(100 + rate)]);
+const vatInside = (ttc: number, rate: number) => Math.sign(ttc) * halfUp([BigInt(Math.abs(ttc)) * BigInt(rate), BigInt(100 + rate)]);
 
 const body = (t: Terms, extra = {}) => ({
   area_m2: Number(t.area),
@@ -352,7 +352,8 @@ describe('S. مراجعة حسابية مستقلة', () => {
       assert.ok(months(dayOffset(0)) - months(dayOffset(-100)) >= 3);
     });
 
-    test('S-26 إلغاء دفعة قديمة بقيد عكسي يمحوها من فصلها، لا من يوم الإلغاء', async () => {
+    // Until decision 10 the payment vanished from its own quarter and nothing showed on the day of the reversal
+    test('S-26 إلغاء دفعة قديمة بقيد عكسي يُخصم يوم الإلغاء، وفصلها يبقى كما صُرّح به', async () => {
       const f = await office({ taxEnabled: true, taxRate: 19 });
       const paid = (await pay(f.id, 119_000, { date: '2023-05-10' })).body.transaction;
       const quarter = async () => (await ok('GET', '/api/treasury/overview?from=2023-04-01&to=2023-06-30')).tvaSummary;
@@ -360,9 +361,10 @@ describe('S. مراجعة حسابية مستقلة', () => {
       assert.deepEqual([declared.totalCollectedTtcInPeriod, declared.totalCollectedTvaInPeriod], [119_000, 19_000]);
       await ok('POST', '/api/transactions/reverse', { originalTransactionId: paid.id, reversalReason: 'سُجلت على ملف خطأ' });
       const after = await quarter();
-      assert.deepEqual([after.totalCollectedTtcInPeriod, after.totalCollectedTvaInPeriod], [0, 0]);
+      assert.deepEqual([after.totalCollectedTtcInPeriod, after.totalCollectedTvaInPeriod], [119_000, 19_000]);
       const now = (await ok('GET', `/api/treasury/overview?from=${dayOffset(0)}&to=${dayOffset(0)}`)).inflows.items;
-      assert.equal(now.some((x: any) => x.fileId === f.id), false, 'nothing shows on the day of the reversal');
+      const line = now.find((x: any) => x.fileId === f.id);
+      assert.deepEqual([line.grossAmount, line.tvaAmount, line.originalId], [-119_000, -19_000, paid.id]);
     });
 
     test('S-24 أتعاب متابعة الورشة تدخل الخزينة بلا TVA ولو كان الملف خاضعًا لها', async () => {
@@ -477,7 +479,11 @@ describe('S. مراجعة حسابية مستقلة', () => {
         if (surplus > 1) {
           const amount = rnd() < 0.6 ? surplus : Math.ceil(surplus * rnd());
           if (amount < surplus) partial++;
-          if (rnd() < 0.3) await reverse((await refund(f.id, amount, day(2))).transaction.id);
+          if (rnd() < 0.3) {
+            const date = day(2);
+            await reverse((await refund(f.id, amount, date)).transaction.id);
+            row.moves.push({ date, amount: -amount }, { date: today(), amount }); // each on its own day (decision 10)
+          }
           if (rnd() < 0.9) {
             const date = day(2);
             await refund(f.id, amount, date);

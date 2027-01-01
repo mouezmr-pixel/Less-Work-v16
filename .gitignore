@@ -22,6 +22,8 @@ data/*.tmp.*
 data/blobs/
 
 backups/
+client-dues.html
+client-dues.csv
 data/restored/
 testsprite_tests/tmp/
 testsprite_tests/tmp/config.json

@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium, type Browser, type BrowserContext } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type BrowserContextOptions } from 'playwright';
 
 export interface E2EServer {
   baseUrl: string;
@@ -10,7 +10,6 @@ export interface E2EServer {
   portalToken: string;
   /** What is on disk right now. */
   stored: () => any;
-  /** Stops the process without warning and starts it again on the same data. */
   /** Kills the server and starts it again on the same data; `edit` changes that data in between (old records). */
   restart: (edit?: (data: any) => void) => Promise<void>;
   stop: () => Promise<void>;
@@ -115,13 +114,23 @@ export async function apiLogin(baseUrl: string, username: string, password: stri
   return (await res.json()) as { token: string; user: unknown };
 }
 
+/**
+ * A browser context cut off from Vite's reload client. Every dev server uses the same socket port, so when several e2e
+ * servers run side by side, stopping one made the pages of the others reload. The app itself opens no WebSocket.
+ */
+export async function plainContext(browser: Browser, options: BrowserContextOptions): Promise<BrowserContext> {
+  const ctx = await browser.newContext(options);
+  await ctx.routeWebSocket(/.*/, () => {});
+  return ctx;
+}
+
 /** Opens a context that is already signed in (skips the login screen). */
 export async function signedInContext(
   browser: Browser,
   session: { token: string; user: unknown },
   opts: { width: number; height: number; locale?: string }
 ): Promise<BrowserContext> {
-  const ctx = await browser.newContext({
+  const ctx = await plainContext(browser, {
     viewport: { width: opts.width, height: opts.height },
     locale: opts.locale ?? 'ar-DZ',
   });

@@ -286,6 +286,8 @@ export interface OfficeDirectCost {
   createdAt: string;
   voidedAt?: string;
   voidedBy?: string;
+  /** The day the cancellation counts in the accounts. Missing on costs voided before that rule (see OfficeOperatingExpense). */
+  voidAccountingDate?: string;
 }
 
 export interface FileItem {
@@ -702,6 +704,8 @@ export interface FundEntry {
   isVoidedPair?: boolean;
   correctedToEntryId?: string;
   correctedFromEntryId?: string;
+  /** The day a reversal or a corrected entry counts in the accounts (same rule as TransactionRecord.accountingDate). */
+  accountingDate?: string;
 }
 
 export interface ChapterExpenseItemDetail {
@@ -911,10 +915,37 @@ export interface OfficeOperatingExpense {
   voidedAt?: string;
   voidedBy?: string;
   voidReason?: string;
+  /**
+   * The day the cancellation counts in the accounts: the expense keeps counting on its own date and is deducted on
+   * this one. Missing on expenses voided before that rule, which count nowhere, as they always did.
+   */
+  voidAccountingDate?: string;
+  /** On an expense that corrects another: the day it counts. `date` stays the day the money was spent. */
+  accountingDate?: string;
+  correctedFromId?: string;
+  correctedToId?: string;
 }
 
-export interface TreasuryIncomeItem {
+/** Why a line is in a period: it happened then, or an earlier entry was cancelled or corrected then. */
+export interface AccountingLineInfo {
+  kind: 'entry' | 'cancellation' | 'correction';
+  /** The entry this line cancels or corrects. After several corrections: the first one, whose period is concerned. */
+  originalId?: string;
+  originalDate?: string;
+  originalReceiptNo?: string;
+  /** When the money of a corrected entry really moved, if not on the line's date. */
+  movementDate?: string;
+  reason?: string;
+  /** The latest issued settlement that covers this line. */
+  settlementNumber?: string;
+}
+
+export type TreasuryExpenseLine = OfficeOperatingExpense & AccountingLineInfo;
+export type TreasuryDirectCostLine = OfficeDirectCost & AccountingLineInfo & { fileCode: string; fileTitle: string };
+
+export interface TreasuryIncomeItem extends AccountingLineInfo {
   id: string;
+  /** The day it counts in the accounts. */
   date: string;
   source: 'study_payment' | 'study_refund' | 'workshop_withdrawal';
   fileId: string;
@@ -926,6 +957,8 @@ export interface TreasuryIncomeItem {
   tvaAmount: number;
   taxEnabled: boolean;
   taxRate: number;
+  /** Receipt of the payment or refund; on a cancellation, of the entry it cancels. */
+  receiptNo?: string;
   referenceNo?: string;
   note?: string;
 }
@@ -1011,8 +1044,8 @@ export interface TreasuryOverview {
     directProjectOfficeCosts: number;
     totalOfficeExpenses: number;
     byCategory: Record<OfficeOperatingExpenseCategory, number>;
-    operatingExpenses: OfficeOperatingExpense[];
-    directCosts: Array<OfficeDirectCost & { fileCode: string; fileTitle: string }>;
+    operatingExpenses: TreasuryExpenseLine[];
+    directCosts: TreasuryDirectCostLine[];
   };
   result: {
     netCashInBox: number;
@@ -1044,8 +1077,77 @@ export interface TreasuryOverview {
     totalContractTtc: number;
     totalCollectedTtcInPeriod: number;
     totalCollectedTvaInPeriod: number;
+    /**
+     * Part of the period's collections that cancels or corrects entries of earlier periods. Already inside the totals:
+     * shown so that it is not declared twice when those earlier periods get a corrective declaration.
+     */
+    priorPeriods: { ttc: number; tva: number; count: number; settledCount: number };
     files: TreasuryTvaFileSummary[];
   };
+}
+
+/** The figures of a period that later cancellations and corrections can concern. */
+export interface PeriodFigures {
+  ttc: number;
+  ht: number;
+  tva: number;
+  withdrawals: number;
+  expenses: number;
+  netCash: number;
+}
+
+export interface PeriodCorrectionLine {
+  id: string;
+  kind: 'cancellation' | 'correction';
+  source: TreasuryIncomeItem['source'] | 'office_expense' | 'direct_cost';
+  /** The day it was recorded and counted. */
+  date: string;
+  originalId: string;
+  originalDate: string;
+  originalReceiptNo?: string;
+  receiptNo?: string;
+  fileId?: string;
+  fileCode?: string;
+  label: string;
+  amount: number;
+  ht: number;
+  tva: number;
+  reason?: string;
+  settlementNumber?: string;
+}
+
+/** A cancellation made under the old rule: it took the entry out of its own period, so the figures already changed. */
+export interface PeriodLegacyChange {
+  originalId: string;
+  originalDate: string;
+  date: string;
+  source: PeriodCorrectionLine['source'];
+  fileCode?: string;
+  label: string;
+  /** What the period lost. After an old correction the corrected entry counts there instead. */
+  amount: number;
+}
+
+/** What a finished period stated, what was cancelled or corrected later, and what it would state with that. */
+export interface PeriodSettlementDraft {
+  from: string;
+  to: string;
+  reported: PeriodFigures;
+  effect: PeriodFigures;
+  adjusted: PeriodFigures;
+  lines: PeriodCorrectionLine[];
+  legacyChanges: PeriodLegacyChange[];
+}
+
+/** An issued settlement: a numbered, dated and frozen statement. It moves no money and changes no total. */
+export interface PeriodSettlement extends PeriodSettlementDraft {
+  id: string;
+  number: string;
+  issuedAt: string;
+  issuedBy: string;
+  note?: string;
+  /** Number of the previous settlement of the same period. */
+  replaces?: string;
 }
 
 

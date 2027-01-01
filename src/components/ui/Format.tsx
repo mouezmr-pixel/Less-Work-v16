@@ -177,3 +177,14 @@ export const PhoneText: React.FC<PhoneTextProps> = ({ value, className = '' }) =
     </bdi>
   );
 };
+
+/** A corrected entry keeps the day the money moved; this adds the day the correction was recorded, when it counts. */
+export const RecordedOn: React.FC<{ entry: { date: string; accountingDate?: string; type: string } }> = ({ entry }) => {
+  const { lang } = useLanguage();
+  if (!entry.accountingDate || entry.accountingDate === entry.date || entry.type === 'reversal') return null;
+  return (
+    <span className="block text-xs text-[var(--mute)]">
+      {lang === 'fr' ? 'Corrigé le' : 'صُحّح في'} <DateText value={entry.accountingDate} />
+    </span>
+  );
+};

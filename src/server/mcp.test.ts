@@ -97,6 +97,7 @@ test('a full office workflow through MCP', async () => {
   for (const name of ['get_file_finance', 'get_file_fund', 'overview', 'projects_overview', 'team_workload', 'profitability', 'marketing_overview', 'treasury_overview', 'list_services', 'list_workers', 'list_contractors', 'list_users', 'audit_log', 'get_settings']) {
     await ok(name, name.startsWith('get_file') ? { fileId } : {});
   }
+  await ok('period_settlement', { from: '2026-10-01', to: '2026-12-31' });
 });
 
 test('bad input is refused before it reaches the API', async () => {

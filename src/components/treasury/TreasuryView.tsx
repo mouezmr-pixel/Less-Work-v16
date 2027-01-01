@@ -17,10 +17,13 @@ import {
   X,
 } from '@phosphor-icons/react';
 import {
-  OfficeOperatingExpense,
+  AccountingLineInfo,
   OfficeOperatingExpenseCategory,
   OfficePaymentMethod,
+  PeriodSettlement,
+  PeriodSettlementDraft,
   Settings,
+  TreasuryExpenseLine,
   TreasuryIncomeItem,
   TreasuryOverview,
   User,
@@ -36,9 +39,10 @@ import { MoneyInputHint } from '../ui/MoneyInputHint.tsx';
 import { PageSkeleton } from '../ui/Skeleton.tsx';
 import { formatDate, formatMoneyWithUnit } from '../../utils/format.ts';
 import { OFFICE_EXPENSE_CATEGORIES } from '../../utils/treasury.ts';
+import { correctionKindLabel, LineOrigin, SettlementPanel, SettlementPrint } from './SettlementPanel.tsx';
 
 import { getAlgeriaTodayIso } from '../../utils/money.ts';
-type PeriodPreset = 'this_month' | 'this_quarter' | 'this_year' | 'all' | 'custom';
+type PeriodPreset = 'this_month' | 'this_quarter' | 'last_quarter' | 'this_year' | 'all' | 'custom';
 type TreasuryTab = 'expenses' | 'inflows' | 'tva';
 
 export interface TreasuryViewProps {
@@ -62,10 +66,25 @@ function getPresetDates(preset: PeriodPreset): { from: string; to: string } {
     const qStartMonth = Math.floor(m / 3) * 3 + 1;
     return { from: `${y}-${pad(qStartMonth)}-01`, to: today };
   }
+  if (preset === 'last_quarter') {
+    const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const qStart = Math.floor(m / 3) * 3;
+    return { from: iso(new Date(y, qStart - 3, 1)), to: iso(new Date(y, qStart, 0)) };
+  }
   if (preset === 'this_year') {
     return { from: `${y}-01-01`, to: today };
   }
   return { from: '', to: '' };
+}
+
+function downloadCsv(rows: string[][], fileName: string) {
+  const csvBody = '\uFEFF' + rows.map((r) => r.map(escapeCsvCell).join(';')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csvBody], { type: 'text/csv;charset=utf-8;' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 function escapeCsvCell(val: unknown): string {
@@ -93,6 +112,8 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
   const [toDate, setToDate] = useState<string>(initialRange.to);
 
   const [overview, setOverview] = useState<TreasuryOverview | null>(null);
+  const [settlements, setSettlements] = useState<{ current: PeriodSettlementDraft; issued: PeriodSettlement[] } | null>(null);
+  const [printedSettlement, setPrintedSettlement] = useState<PeriodSettlement | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TreasuryTab>('expenses');
@@ -100,7 +121,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
 
   // Expense Modal state
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
-  const [editingExpense, setEditingExpense] = useState<OfficeOperatingExpense | null>(null);
+  const [editingExpense, setEditingExpense] = useState<TreasuryExpenseLine | null>(null);
   const [expDate, setExpDate] = useState(() => getAlgeriaTodayIso());
   const [expCategory, setExpCategory] = useState<OfficeOperatingExpenseCategory>('rent');
   const [expAmount, setExpAmount] = useState('');
@@ -110,7 +131,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Void Modal state
-  const [voidTarget, setVoidTarget] = useState<OfficeOperatingExpense | null>(null);
+  const [voidTarget, setVoidTarget] = useState<TreasuryExpenseLine | null>(null);
   const [voidReason, setVoidReason] = useState('');
 
   const fmt = useCallback(
@@ -166,11 +187,14 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const data = await api.getTreasuryOverview({
-        from: fromDate || undefined,
-        to: toDate || undefined,
-      });
+      // Only a finished period can have later corrections
+      const isOver = Boolean(fromDate && toDate && fromDate <= toDate && toDate < getAlgeriaTodayIso());
+      const [data, later] = await Promise.all([
+        api.getTreasuryOverview({ from: fromDate || undefined, to: toDate || undefined }),
+        isOver ? api.getPeriodSettlements({ from: fromDate, to: toDate }) : null,
+      ]);
       setOverview(data);
+      setSettlements(later);
     } catch (err: any) {
       setError(err?.message || (isFr ? 'Erreur de chargement de la trésorerie' : 'تعذر تحميل بيانات الخزينة'));
     } finally {
@@ -181,6 +205,15 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
   useEffect(() => {
     loadOverview();
   }, [loadOverview]);
+
+  // The print area shows the settlement instead of the report until printing is over
+  useEffect(() => {
+    if (!printedSettlement) return;
+    const done = () => setPrintedSettlement(null);
+    window.addEventListener('afterprint', done, { once: true });
+    window.print();
+    return () => window.removeEventListener('afterprint', done);
+  }, [printedSettlement]);
 
   const handleSelectPreset = (next: PeriodPreset) => {
     setPreset(next);
@@ -202,9 +235,9 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
     setExpenseModalOpen(true);
   };
 
-  const openEditModal = (exp: OfficeOperatingExpense) => {
+  const openEditModal = (exp: TreasuryExpenseLine) => {
     setEditingExpense(exp);
-    setExpDate(exp.date);
+    setExpDate(exp.movementDate ?? exp.date); // the line of a correction is dated the day it was made
     setExpCategory(exp.category);
     setExpAmount(String(exp.amount));
     setExpMethod(exp.paymentMethod || 'cash');
@@ -235,7 +268,15 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
           beneficiary: expBeneficiary.trim(),
           note: expNote.trim(),
         });
-        toast.success(isFr ? 'Charge mise à jour' : 'تم تحديث المصروف بنجاح');
+        const isCorrection =
+          amt !== editingExpense.amount ||
+          expCategory !== editingExpense.category ||
+          expDate !== (editingExpense.movementDate ?? editingExpense.date);
+        toast.success(
+          isCorrection
+            ? isFr ? 'Correction enregistrée à la date du jour' : 'سُجل التصحيح بتاريخ اليوم'
+            : isFr ? 'Charge mise à jour' : 'تم تحديث المصروف بنجاح'
+        );
       } else {
         await api.createTreasuryExpense({
           date: expDate,
@@ -281,6 +322,15 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
   const handleExportCsv = () => {
     if (!overview) return;
     const rows: string[][] = [];
+    // Where a cancellation or a correction comes from; empty on plain entries
+    const originHeader = isFr
+      ? ['Nature', 'Date d’origine', 'Écriture d’origine', 'Motif', 'Régularisation']
+      : ['العملية', 'تاريخ الأصل', 'الحركة الأصلية', 'السبب', 'التسوية'];
+    const prior = overview.tvaSummary.priorPeriods;
+    const originCells = (l: AccountingLineInfo) =>
+      l.kind === 'entry'
+        ? []
+        : [correctionKindLabel(l.kind, isFr), l.originalDate || '', l.originalReceiptNo || l.originalId || '', l.reason || '', l.settlementNumber || ''];
     const periodLabel =
       fromDate || toDate
         ? `${fromDate || '...'} -> ${toDate || '...'}`
@@ -313,6 +363,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
       isFr ? 'Bénéficiaire' : 'المستفيد',
       isFr ? 'Mode' : 'طريقة الدفع',
       isFr ? 'Montant (DA)' : 'المبلغ (دج)',
+      ...originHeader,
     ]);
     for (const exp of overview.outflows.operatingExpenses) {
       rows.push([
@@ -322,7 +373,16 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
         exp.beneficiary || '',
         exp.paymentMethod ? paymentMethodLabels[exp.paymentMethod] : '',
         String(exp.amount),
+        ...originCells(exp),
       ]);
+    }
+    if (overview.outflows.directCosts.length > 0) {
+      rows.push([]);
+      rows.push([isFr ? '=== CHARGES DIRECTES SUR DOSSIERS ===' : '=== مصاريف مباشرة على الملفات ===']);
+      rows.push([isFr ? 'Date' : 'التاريخ', isFr ? 'Dossier' : 'الملف', isFr ? 'Libellé' : 'البيان', isFr ? 'Montant (DA)' : 'المبلغ (دج)', ...originHeader]);
+      for (const c of overview.outflows.directCosts) {
+        rows.push([c.date, `${c.fileCode} - ${c.fileTitle}`, c.title, String(c.amount), ...originCells(c)]);
+      }
     }
     rows.push([]);
     rows.push([isFr ? '=== ENCAISSEMENTS RÉELS ===' : '=== تفصيل المداخيل ===']);
@@ -334,6 +394,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
       isFr ? 'Brut (DA)' : 'الإجمالي (دج)',
       isFr ? 'Net HT (DA)' : 'الصافي HT (دج)',
       isFr ? 'TVA (DA)' : 'TVA (دج)',
+      ...originHeader,
     ]);
     for (const inc of overview.inflows.items) {
       rows.push([
@@ -344,6 +405,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
         String(inc.grossAmount),
         String(inc.netHtAmount),
         String(inc.tvaAmount),
+        ...originCells(inc),
       ]);
     }
     rows.push([]);
@@ -370,15 +432,11 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
         String(row.collectedTvaInPeriod),
       ]);
     }
+    if (prior && prior.count > 0) {
+      rows.push([isFr ? 'Dont corrections de périodes antérieures' : 'منها تصحيحات تخص فترات سابقة', '', '', '', '', '', String(prior.ttc), String(prior.tva)]);
+    }
 
-    const csvBody = '\uFEFF' + rows.map((r) => r.map(escapeCsvCell).join(';')).join('\r\n');
-    const blob = new Blob([csvBody], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `treasury-${fromDate || 'all'}-${toDate || 'today'}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(rows, `treasury-${fromDate || 'all'}-${toDate || 'today'}.csv`);
   };
 
   if (currentUser.role !== 'manager' && currentUser.role !== 'finance') {
@@ -401,6 +459,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
   }, [overview, categoryFilter]);
 
   const fiscalIds = settings?.fiscalIds;
+  const laterLines = settlements?.current.lines ?? [];
 
   return (
     <div className="space-y-6" dir={dir}>
@@ -446,6 +505,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
               [
                 ['this_month', isFr ? 'Ce mois' : 'هذا الشهر'],
                 ['this_quarter', isFr ? 'Ce trimestre' : 'الثلاثي الحالي'],
+                ['last_quarter', isFr ? 'Trimestre dernier' : 'الثلاثي الماضي'],
                 ['this_year', isFr ? 'Cette année' : 'هذه السنة'],
                 ['all', isFr ? 'Toute la période' : 'كل الفترات'],
                 ['custom', isFr ? 'Période personnalisée' : 'فترة مخصصة'],
@@ -516,13 +576,26 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
         <>
           {/* Screen View */}
           <div className="print:hidden space-y-6">
+            {laterLines.length > 0 && (
+              <Card className="p-4 flex flex-wrap items-center justify-between gap-3 border-[var(--warn-line)]">
+                <p className="text-xs text-[var(--ink-2)] leading-relaxed">
+                  {isFr
+                    ? `Cette période garde ses chiffres. ${laterLines.length} correction(s) qui la concernent ont été enregistrées après sa fin.`
+                    : `أرقام هذه الفترة ثابتة. سُجّل بعد نهايتها ${laterLines.length} من قيود التصحيح التي تخصها.`}
+                </p>
+                <Button variant="secondary" size="sm" onClick={() => setActiveTab('tva')}>
+                  {isFr ? 'Voir la régularisation' : 'عرض التسوية'}
+                </Button>
+              </Card>
+            )}
             {/* Hero: one answer first (what is left), then what came in and what went out */}
             {(() => {
               const inflow = overview.inflows.totalCollectedCash;
               const outflow = overview.outflows.totalOfficeExpenses;
               const net = overview.result.netOperatingMarginHt;
-              const sum = Math.max(1, inflow + outflow);
-              const inPct = Math.round((inflow / sum) * 100);
+              // Cancelling entries of earlier periods can make either side negative: the bar only shows what it can
+              const [inShare, outShare] = [Math.max(0, inflow), Math.max(0, outflow)];
+              const inPct = Math.round((inShare / Math.max(1, inShare + outShare)) * 100);
               return (
                 <Card className="p-5 space-y-5">
                   <div className="flex flex-wrap items-end justify-between gap-6">
@@ -574,13 +647,13 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                   <div
                     role="img"
                     aria-label={
-                      inflow + outflow === 0
+                      inShare + outShare === 0
                         ? isFr ? 'Aucun mouvement sur la période' : 'لا حركة في هذه الفترة'
                         : isFr ? `Entré ${inPct}%, sorti ${100 - inPct}%` : `دخل ${inPct}% — خرج ${100 - inPct}%`
                     }
                     className="h-2.5 w-full rounded-full overflow-hidden flex bg-[var(--line)]"
                   >
-                    {inflow + outflow > 0 && (
+                    {inShare + outShare > 0 && (
                       <>
                         <div className="bg-[var(--ok)] h-full" style={{ width: `${inPct}%` }} />
                         <div className="bg-[var(--bad)] h-full" style={{ width: `${100 - inPct}%` }} />
@@ -876,7 +949,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                           const val = overview.outflows.byCategory[cat] || 0;
                           const pct =
                             overview.outflows.generalOperatingExpenses > 0
-                              ? Math.round((val / overview.outflows.generalOperatingExpenses) * 100)
+                              ? Math.max(0, Math.min(100, Math.round((val / overview.outflows.generalOperatingExpenses) * 100)))
                               : 0;
                           return (
                             <div key={cat} className="space-y-1">
@@ -954,7 +1027,18 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                                   <td className="py-2.5 px-2">
                                     <Badge variant="neutral">{categoryLabels[exp.category]}</Badge>
                                   </td>
-                                  <td className="py-2.5 px-2 font-medium text-[var(--ink)]">{exp.note}</td>
+                                  <td className="py-2.5 px-2 font-medium text-[var(--ink)]">
+                                    {exp.note}
+                                    <LineOrigin line={exp} isFr={isFr} />
+                                    {exp.kind !== 'cancellation' && exp.voidedAt && (
+                                      <span className="block mt-1 text-xs font-normal text-[var(--mute)]">
+                                        {exp.correctedToId
+                                          ? isFr ? 'Corrigée le' : 'صُحّح بتاريخ'
+                                          : isFr ? 'Annulée le' : 'أُلغي بتاريخ'}{' '}
+                                        {formatDate(exp.voidAccountingDate || '')}
+                                      </span>
+                                    )}
+                                  </td>
                                   <td className="py-2.5 px-2 text-[var(--mute)]">{exp.beneficiary || '—'}</td>
                                   <td className="py-2.5 px-2 text-[var(--mute)]">
                                     {exp.paymentMethod ? paymentMethodLabels[exp.paymentMethod] : '—'}
@@ -963,7 +1047,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                                     <bdi dir="ltr">{fmt(exp.amount)}</bdi>
                                   </td>
                                   <td className="py-2.5 px-2 text-end whitespace-nowrap">
-                                    <div className="inline-flex items-center gap-1">
+                                    {exp.kind !== 'cancellation' && !exp.voidedAt && <div className="inline-flex items-center gap-1">
                                       <button
                                         type="button"
                                         onClick={() => openEditModal(exp)}
@@ -983,7 +1067,7 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                                       >
                                         <Prohibit className="w-3.5 h-3.5" />
                                       </button>
-                                    </div>
+                                    </div>}
                                   </td>
                                 </tr>
                               ))}
@@ -1023,7 +1107,10 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                                         {c.fileCode}
                                       </button>
                                     </td>
-                                    <td className="py-2 px-2 text-[var(--ink)]">{c.title}</td>
+                                    <td className="py-2 px-2 text-[var(--ink)]">
+                                      {c.title}
+                                      <LineOrigin line={c} isFr={isFr} />
+                                    </td>
                                     <td className="py-2 px-2 text-end font-semibold text-[var(--bad)] tabular-nums">
                                       <bdi dir="ltr">{fmt(c.amount)}</bdi>
                                     </td>
@@ -1068,8 +1155,8 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                                   {formatDate(item.date)}
                                 </td>
                                 <td className="py-2.5 px-2">
-                                  <Badge variant={item.source === 'study_payment' ? 'ok' : item.source === 'study_refund' ? 'warn' : 'info'}>
-                                    {sourceLabels[item.source]}
+                                  <Badge variant={item.kind === 'cancellation' ? 'bad' : item.source === 'study_payment' ? 'ok' : item.source === 'study_refund' ? 'warn' : 'info'}>
+                                    {item.kind === 'entry' ? sourceLabels[item.source] : `${correctionKindLabel(item.kind, isFr)}: ${sourceLabels[item.source]}`}
                                   </Badge>
                                 </td>
                                 <td className="py-2.5 px-2">
@@ -1081,15 +1168,16 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                                     {item.fileCode}
                                   </button>
                                   <span className="text-[var(--mute)] ms-1.5">{item.fileTitle}</span>
+                                  <LineOrigin line={item} isFr={isFr} />
                                 </td>
                                 <td className="py-2.5 px-2 text-[var(--ink-2)]">{item.clientName}</td>
                                 <td className="py-2.5 px-2 text-end tabular-nums">
                                   <bdi dir="ltr">{fmt(item.netHtAmount)}</bdi>
                                 </td>
                                 <td className="py-2.5 px-2 text-end tabular-nums text-[var(--warn)]">
-                                  {item.tvaAmount > 0 ? <bdi dir="ltr">{fmt(item.tvaAmount)}</bdi> : '—'}
+                                  {item.tvaAmount !== 0 ? <bdi dir="ltr">{fmt(item.tvaAmount)}</bdi> : '—'}
                                 </td>
-                                <td className="py-2.5 px-2 text-end font-bold text-[var(--ok)] tabular-nums">
+                                <td className={`py-2.5 px-2 text-end font-bold tabular-nums ${item.grossAmount < 0 ? 'text-[var(--bad)]' : 'text-[var(--ok)]'}`}>
                                   <bdi dir="ltr">{fmt(item.grossAmount)}</bdi>
                                 </td>
                               </tr>
@@ -1197,6 +1285,27 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                         </table>
                       </div>
                     )}
+                    {overview.tvaSummary.priorPeriods.count > 0 && (
+                      <p className="text-xs text-[var(--ink-2)] leading-relaxed p-3 rounded-lg bg-[var(--warn-bg)] border border-[var(--warn-line)]">
+                        {isFr ? 'Dont corrections de périodes antérieures :' : 'منها تصحيحات تخص فترات سابقة:'}{' '}
+                        <bdi dir="ltr" className="font-bold">{fmt(overview.tvaSummary.priorPeriods.tva)}</bdi> TVA{' '}
+                        ({overview.tvaSummary.priorPeriods.count} {isFr ? 'écriture(s), dont couvertes par une régularisation :' : 'حركة، منها مشمولة بتسوية صادرة:'}{' '}
+                        {overview.tvaSummary.priorPeriods.settledCount}).{' '}
+                        {isFr
+                          ? 'Si elles sont déclarées dans une déclaration rectificative de leur période, ne les comptez pas ici une seconde fois.'
+                          : 'إن دخلت في تصريح تصحيحي لفترتها الأصلية فلا تُحتسب هنا مرة ثانية.'}
+                      </p>
+                    )}
+                    <SettlementPanel
+                      from={fromDate}
+                      to={toDate}
+                      data={settlements}
+                      isFr={isFr}
+                      fmt={fmt}
+                      onIssued={loadOverview}
+                      onPrint={setPrintedSettlement}
+                      onCsv={downloadCsv}
+                    />
                   </div>
                 )}
               </div>
@@ -1205,6 +1314,10 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
 
           {/* Dedicated A4 Print View */}
           <div className="print-report hidden print:block p-6 text-black bg-white space-y-5">
+            {printedSettlement ? (
+              <SettlementPrint settlement={printedSettlement} isFr={isFr} fmt={fmt} settings={settings} />
+            ) : (
+              <>
             <div className="border-b-2 border-black pb-3 flex items-start justify-between gap-4">
               <div>
                 <h1 className="text-lg font-bold">{settings?.officeName || 'مكتب الهندسة المعمارية'}</h1>
@@ -1277,6 +1390,20 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
               </table>
             </div>
 
+            {overview.tvaSummary.priorPeriods.count > 0 && (
+              <p className="text-xs">
+                {isFr ? 'TVA provenant de corrections de périodes antérieures :' : 'من TVA المحصّلة، تصحيحات تخص فترات سابقة:'}{' '}
+                <bdi dir="ltr">{fmt(overview.tvaSummary.priorPeriods.tva)}</bdi>
+              </p>
+            )}
+            {laterLines.length > 0 && (
+              <p className="text-xs">
+                {isFr
+                  ? `${laterLines.length} correction(s) de cette période ont été enregistrées après sa fin et n’y figurent pas.`
+                  : `سُجّل بعد نهاية هذه الفترة ${laterLines.length} من قيود التصحيح التي تخصها، وهي غير مدرجة فيها.`}
+              </p>
+            )}
+
             {overview.claims.clientRefundsDue > 0 && (
               <p className="text-xs font-semibold">
                 {isFr ? 'Remboursements dus aux clients à ce jour :' : 'مستحق للزبائن لم يُرجع (إلى اليوم):'}{' '}
@@ -1289,6 +1416,8 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                 ? 'Note : Les fonds en fiducie des chantiers sont strictement exclus de ce bilan.'
                 : 'ملاحظة: أموال أمانات الورشات الخاصة بالملاك معزولة كلياً عن هذا التقرير.'}
             </div>
+              </>
+            )}
           </div>
         </>
       ) : null}
@@ -1408,6 +1537,14 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
                 />
               </div>
 
+              {editingExpense && (
+                <p className="text-[var(--ink-2)] leading-relaxed">
+                  {isFr
+                    ? 'Changer la date, la catégorie ou le montant crée une correction datée d’aujourd’hui : la charge d’origine et sa période ne changent pas.'
+                    : 'تغيير التاريخ أو التصنيف أو المبلغ يُسجل تصحيحًا بتاريخ اليوم، ويبقى المصروف الأصلي وفترته كما هما.'}
+                </p>
+              )}
+
               <div className="flex items-center justify-end gap-2 pt-2">
                 <Button type="button" variant="secondary" size="sm" onClick={() => setExpenseModalOpen(false)}>
                   {isFr ? 'Annuler' : 'إلغاء'}
@@ -1430,6 +1567,11 @@ export const TreasuryView: React.FC<TreasuryViewProps> = ({
             </h3>
             <p className="text-xs text-[var(--ink-2)]">
               {voidTarget.note} — <bdi dir="ltr">{fmt(voidTarget.amount)}</bdi>
+            </p>
+            <p className="text-xs text-[var(--mute)] leading-relaxed">
+              {isFr
+                ? 'L’annulation compte aujourd’hui ; la période de la charge ne change pas.'
+                : 'يُحسب الإلغاء بتاريخ اليوم، وتبقى فترة المصروف كما هي.'}
             </p>
             <div>
               <label className="block text-xs font-semibold text-[var(--ink-2)] mb-1">

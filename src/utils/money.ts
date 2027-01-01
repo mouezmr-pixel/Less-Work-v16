@@ -24,8 +24,23 @@ export interface TransactionRecord {
   correctedToTransactionId?: string;
   correctedFromTransactionId?: string;
   idempotencyKey?: string; // client-generated key; a retry with the same key never creates a second record
-  /** When the entry was typed in (`date` is when the money moved). Set on refunds. */
+  /** When the entry was typed in (`date` is when the money moved). Older entries do not have it. */
   recordedAt?: string;
+  /**
+   * The day a cancellation or a correction counts in the accounts, which is the day it was done (decision 10 in
+   * docs/ACCOUNTING_ASSUMPTIONS.md). On a corrected payment `date` stays the day the money moved. A reversal without
+   * it predates the rule: it still takes the pair out of the original period, so older reports keep their figures.
+   */
+  accountingDate?: string;
+  /** On a reversal: the TVA rate of the file when the original counted (0 = none), whatever the file says later. */
+  taxRate?: number;
+}
+
+/** The day a cancellation or a correction made now counts in the accounts: today, never before its original. */
+export function accountingDateOfChange(original: { date: string; accountingDate?: string }): string {
+  const today = getAlgeriaTodayIso();
+  const counted = original.accountingDate ?? original.date;
+  return counted > today ? counted : today;
 }
 
 /**

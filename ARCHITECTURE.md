@@ -16,13 +16,14 @@ src/server/
     services.routes.ts          service catalogue
     fund.routes.ts              workshop fund, workers, contractors, receipts (signed URLs)
     reports.routes.ts           dashboard, profitability, marketing
-    treasury.routes.ts          office treasury: manual expenses, voiding, combined cash view
+    treasury.routes.ts          office treasury: manual expenses, corrections, combined cash view, settlements of past periods
     portal.routes.ts            public client portal (token link)
     me.routes.ts                logged-in client area
   db.ts                         DatabaseStore: in-memory document, conflict-safe saves, refresh-on-read, backups
   storage/                      FileStore (dev) / PostgresStore (Supabase) behind one interface
   blobstore/                    files (documents, receipt photos): Local / Supabase Storage / Memory (tests)
   maintenance.ts                audit-log archiving, pruning
+  clientRefundsReport.ts        read-only list of what is owed to clients (scripts/client-refunds-report.ts)
   auth.ts, documents.ts, seed.ts
 src/utils/                      pure business logic (money, fund, services, progress...) shared with the UI
 src/                            React UI
@@ -39,6 +40,9 @@ src/                            React UI
   overwrite the other writer: it adopts the newer data and answers `409 WRITE_CONFLICT`; the client retries once automatically for reads and for requests carrying an `Idempotency-Key`, other writes show a message asking the user to refresh and retry.
   Before serving an API request an instance checks (at most every 1.5 s) whether another writer advanced the version
   and reloads if so.
+* **Past periods keep their figures.** Reversals and corrections carry an `accountingDate` (the day they are recorded)
+  and count on that day; the original entry keeps counting in its own period. Records without it predate the rule and
+  keep the former treatment, so nothing stored is migrated. See decision 10 in `docs/ACCOUNTING_ASSUMPTIONS.md`.
 * **Receipt images** are served through short-lived HMAC-signed URLs (`/api/receipts/:id?exp&sig`) so `<img>` works
   without an Authorization header. Set `BLOB_URL_SECRET` when running several instances.
 * **Financial visibility** is decided in one function, `redactFileForRole`; `redaction_guard.test.ts` reads the

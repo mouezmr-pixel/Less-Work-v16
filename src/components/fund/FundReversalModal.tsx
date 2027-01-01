@@ -54,8 +54,8 @@ export const FundReversalModal: React.FC<FundReversalModalProps> = ({
       title={t.fund.reversalModalTitle}
       description={
         isFr
-          ? 'Les écritures de caisse ne sont jamais supprimées ; une écriture d’extourne sera créée pour corriger le solde avec justification obligatoire.'
-          : 'لا تُحذف الحركات نهائياً؛ سيتم إنشاء قيد عكسي لتصحيح الرصيد وسيتطلب سبباً إلزامياً للرقابة.'
+          ? 'Les écritures de caisse ne sont jamais supprimées : une écriture d’extourne datée d’aujourd’hui corrige le solde, et la période d’origine garde ses chiffres. Motif obligatoire.'
+          : 'لا تُحذف الحركات: يُسجَّل قيد عكسي بتاريخ اليوم يصحح الرصيد، وتبقى أرقام الفترة الأصلية كما هي. السبب إلزامي.'
       }
       size="sm"
       footer={

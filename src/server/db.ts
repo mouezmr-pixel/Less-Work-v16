@@ -17,6 +17,7 @@ import {
   FundEntry,
   Service,
   OfficeOperatingExpense,
+  PeriodSettlement,
 } from '../types/index.ts';
 import { TransactionRecord } from '../utils/money.ts';
 import { getInitialSeedData, hashToken, defaultSettings } from './seed.ts';
@@ -51,6 +52,8 @@ export interface AppDatabase {
   fundEntries: FundEntry[];
   services: Service[];
   officeExpenses?: OfficeOperatingExpense[];
+  /** Issued settlements of past periods: append-only, never recalculated. */
+  periodSettlements?: PeriodSettlement[];
   /** Files of deleted documents, kept while a backup may still bring the record back (see blobTrash.ts). */
   deletedBlobs?: { key: string; deletedAt: string }[];
   /** Files holding the audit entries moved out of this document (see maintenance.ts). */
@@ -164,6 +167,7 @@ export class DatabaseStore {
       fundEntries: [],
       services: getDefaultServices(),
       officeExpenses: [],
+      periodSettlements: [],
     };
   }
 
@@ -302,6 +306,7 @@ export class DatabaseStore {
     this.data.workers = this.data.workers || [];
     this.data.fundEntries = this.data.fundEntries || [];
     this.data.officeExpenses = this.data.officeExpenses || [];
+    this.data.periodSettlements = this.data.periodSettlements || [];
     if (!this.data.services || this.data.services.length === 0) {
       this.data.services = getDefaultServices();
     } else {

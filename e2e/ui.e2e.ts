@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Browser } from 'playwright';
-import { startServer, launchBrowser, apiLogin, signedInContext, type E2EServer } from './helpers.ts';
+import { startServer, launchBrowser, apiLogin, signedInContext, plainContext, type E2EServer } from './helpers.ts';
 
 let server: E2EServer;
 let browser: Browser;
@@ -26,7 +26,7 @@ after(async () => {
 
 describe('UI end-to-end (real browser)', () => {
   test('login screen: sign in works and "remember me" is off by default', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ar-DZ' });
+    const ctx = await plainContext(browser, { viewport: { width: 1280, height: 800 }, locale: 'ar-DZ' });
     const page = await ctx.newPage();
     await page.goto(`${server.baseUrl}/#/login`);
     await page.waitForSelector('#login-username');

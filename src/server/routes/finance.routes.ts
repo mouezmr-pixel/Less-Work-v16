@@ -3,8 +3,8 @@ import { Request, Response } from 'express';
 import crypto from 'node:crypto';
 import { db } from '../db.ts';
 import { lockedFileError } from '../fundGuards.ts';
-import { computeFileBalance, refundableCashOn, toMinorUnits, isValidIsoDate, validateMovementDate, getAlgeriaTodayIso, TransactionRecord } from '../../utils/money.ts';
-import { OfficeDirectCost, OfficeDirectCostCategory } from '../../types/index.ts';
+import { accountingDateOfChange, computeFileBalance, refundableCashOn, toMinorUnits, isValidIsoDate, validateMovementDate, getAlgeriaTodayIso, TransactionRecord } from '../../utils/money.ts';
+import { FileItem, OfficeDirectCost, OfficeDirectCostCategory } from '../../types/index.ts';
 import { getPaymentDueStatus } from '../../utils/paymentReminders.ts';
 import { isCancelledFile, computeFileObligations, isOfficeAccountEnabled } from '../../utils/rules.ts';
 import { formatMoneyLTR } from '../../utils/format.ts';
@@ -22,6 +22,13 @@ const hasActiveRefund = (txs: { id: string; fileId: string; type: string; revers
   txs.some((t) => t.fileId === fileId && t.type === 'refund' && !txs.some((r) => r.reversalOfTransactionId === t.id));
 
 const resolveDateInput = (raw: unknown): string | null => validateMovementDate(raw).date ?? null;
+
+/** What a reversal remembers so that no earlier period changes: the day it counts and the TVA rate of the original. */
+const changeStamp = (orig: TransactionRecord, file: FileItem | undefined) => ({
+  accountingDate: accountingDateOfChange(orig),
+  recordedAt: new Date().toISOString(),
+  ...(file ? { taxRate: file.taxEnabled ? Number(file.taxRate) || 0 : 0 } : {}),
+});
 
 /** Next sequential receipt number for the current year: REC-2026-0001, REC-2026-0002, ... (never reused, even after reversals). */
 function nextReceiptNo(transactions: TransactionRecord[]): string {
@@ -125,6 +132,7 @@ async function recordFileTransaction(req: AuthenticatedRequest, res: Response, o
     ...(txType === 'payment' ? { receiptNo: nextReceiptNo(data.transactions) } : {}),
     notes: cleanOptionalString(notes, 2000),
     createdBy: req.user!.displayName,
+    recordedAt: new Date().toISOString(),
     ...(idem.key ? { idempotencyKey: idem.key } : {}),
   };
 
@@ -406,6 +414,7 @@ export function registerFinanceRoutes(app: Express): void {
         type: 'reversal',
         amountMinor: orig.amountMinor,
         date: getAlgeriaTodayIso(),
+        ...changeStamp(orig, reversedFile),
         reversalOfTransactionId: orig.id,
         reversalReason: reversalReason.trim(),
         createdBy: req.user!.displayName,
@@ -491,6 +500,7 @@ export function registerFinanceRoutes(app: Express): void {
         type: 'reversal',
         amountMinor: orig.amountMinor,
         date: getAlgeriaTodayIso(),
+        ...changeStamp(orig, file),
         reversalOfTransactionId: orig.id,
         reversalReason: cleanReason,
         isVoidedPair: true,
@@ -505,6 +515,8 @@ export function registerFinanceRoutes(app: Express): void {
         type: 'payment',
         amountMinor: newAmountMinor,
         date: date ? String(date).trim() : orig.date,
+        accountingDate: reversalTx.accountingDate,
+        recordedAt: reversalTx.recordedAt,
         referenceNo: referenceNo !== undefined ? String(referenceNo).trim() || undefined : orig.referenceNo,
         receiptNo: nextReceiptNo(data.transactions),
         notes: notes !== undefined ? String(notes).trim() || undefined : orig.notes,
@@ -631,6 +643,7 @@ export function registerFinanceRoutes(app: Express): void {
 
       target.voidedAt = new Date().toISOString();
       target.voidedBy = req.user!.displayName;
+      target.voidAccountingDate = accountingDateOfChange(target);
       file.updatedAt = new Date().toISOString();
       db.save();
 
@@ -709,6 +722,7 @@ export function registerFinanceRoutes(app: Express): void {
         date: txDate,
         notes: note.trim(),
         createdBy: req.user!.displayName,
+        recordedAt: new Date().toISOString(),
         ...(idem.key ? { idempotencyKey: idem.key } : {}),
       };
 

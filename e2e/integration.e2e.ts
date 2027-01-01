@@ -1,7 +1,7 @@
 import { test, describe, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { startServer, launchBrowser, apiLogin, signedInContext, type E2EServer } from './helpers.ts';
+import { startServer, launchBrowser, apiLogin, signedInContext, plainContext, type E2EServer } from './helpers.ts';
 
 /**
  * The whole chain: act in the real interface, then compare what the screen shows with what the API answers and with
@@ -26,10 +26,10 @@ const call = async (method: string, path: string, body?: unknown, as = token) =>
 };
 
 async function open(path: string, as: { token: string; user: unknown } | null = session, size = { width: 1280, height: 900 }): Promise<Page> {
-  ctx = as ? await signedInContext(browser, as, size) : await browser.newContext({ viewport: size, locale: 'ar-DZ' });
+  ctx = as ? await signedInContext(browser, as, size) : await plainContext(browser, { viewport: size, locale: 'ar-DZ' });
   const page = await ctx.newPage();
-  // The app opens no WebSocket: this message is Vite's own reload client, when several e2e servers run side by side
-  page.on('pageerror', (e) => e.message.startsWith('WebSocket closed without opened') || crashes.push(`${path}: ${e.message}`));
+  page.setDefaultTimeout(15_000);
+  page.on('pageerror', (e) => crashes.push(`${path}: ${e.message}`));
   await page.goto(`${server.baseUrl}/#${path}`);
   return page;
 }
@@ -536,5 +536,112 @@ describe('X. استرداد مستحق للزبون على الشاشة', () => 
     await shows(page, 'Remboursement dû au client');
     await page.getByRole('button', { name: 'Rembourser le client…' }).click();
     await shows(page, 'Le contrat reste en vigueur');
+  });
+});
+
+describe('Y. تثبيت الفترات السابقة على الشاشة', () => {
+  const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10); // Algeria is UTC+1
+  const start = new Date(Date.UTC(Number(today.slice(0, 4)), Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 - 3, 1));
+  const past = new Date(start.getTime() + 9 * 86_400_000).toISOString().slice(0, 10); // tenth day of last quarter
+  const to = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 3, 0)).toISOString().slice(0, 10);
+  const lastQuarter = () => call('GET', `/api/treasury/overview?from=${start.toISOString().slice(0, 10)}&to=${to}`);
+  const figures = (t: any) => [t.inflows.collectedStudyGross, t.inflows.collectedTvaPortion, t.outflows.totalOfficeExpenses, t.result.netCashInBox];
+  const openLastQuarter = async (page: Page) => {
+    await page.goto(`${server.baseUrl}/#/treasury`);
+    await page.getByRole('button', { name: 'الثلاثي الماضي' }).click();
+  };
+  const figure = async (page: Page, k: string) => (await page.locator(`.print\\:hidden tr[data-figure=${k}]`).innerText()).replace(/[\u2066-\u2069\u200e\u200f]/g, '').match(/-?[\d,]+(?= دج)/g);
+
+  test('Y-20 إلغاء دفعة الثلاثي الماضي من صفحة الملف: أرقام الثلاثي ثابتة، والتسوية تُصدر وتُطبع وتبقى بعد انقطاع الخادم', async () => {
+    const f = await newFile({ taxEnabled: true, taxRate: 19 });
+    const { transaction } = await call('POST', `/api/files/${f.id}/payments`, { amount: 119_000, date: past });
+    const before = figures(await lastQuarter());
+    const page = await open(`/files/${f.id}/money`);
+    await page.addInitScript(() => {
+      window.print = () => { (window as any).printed = document.querySelector('.print-report')?.textContent; window.dispatchEvent(new Event('afterprint')); };
+    });
+    await page.locator('tbody tr', { hasText: '119,000' }).getByRole('button').last().click();
+    await page.getByRole('menuitem', { name: 'عكس القيد' }).click();
+    await shows(page, 'تبقى أرقام فترة الدفعة كما هي');
+    await page.locator('[role=dialog] textarea, [role=dialog] input').first().fill('سُجلت على ملف خطأ');
+    await page.getByRole('button', { name: 'تأكيد القيد العكسي' }).click();
+    await closed(page);
+    const reversal = server.stored().transactions.find((t: any) => t.reversalOfTransactionId === transaction.id);
+    assert.deepEqual([reversal.accountingDate, reversal.taxRate], [today, 19]);
+    assert.deepEqual(figures(await lastQuarter()), before);
+
+    await page.reload(); // installs the print stub
+    await openLastQuarter(page);
+    await shows(page, 'أرقام هذه الفترة ثابتة');
+    await page.getByRole('button', { name: 'عرض التسوية' }).click();
+    await shows(page, 'لا يعفي من التصريح التصحيحي');
+    const { current } = await call('GET', `/api/treasury/settlements?from=${start.toISOString().slice(0, 10)}&to=${to}`);
+    const text3 = (k: string) => [current.reported[k], current.effect[k], current.adjusted[k]].map((v: number) => v.toLocaleString('en-US'));
+    assert.deepEqual(await figure(page, 'tva'), text3('tva'));
+    assert.deepEqual(await figure(page, 'ttc'), text3('ttc'));
+
+    await page.getByRole('button', { name: 'إصدار التسوية' }).click();
+    await shows(page, `TSW-${today.slice(0, 4)}-0001`);
+    await page.getByRole('button', { name: 'إصدار التسوية' }).waitFor({ state: 'detached' }); // nothing new to issue
+    const [issued] = server.stored().periodSettlements;
+    assert.ok(issued.lines.some((l: any) => l.id === reversal.id && l.amount === -119_000 && l.tva === -19_000));
+    assert.deepEqual(figures(await lastQuarter()), before);
+
+    await page.locator('li', { hasText: issued.number }).getByRole('button', { name: 'طباعة' }).click();
+    await page.waitForFunction(() => (window as any).printed);
+    const printed = await page.evaluate(() => (window as any).printed as string);
+    assert.ok(printed.includes(issued.number) && printed.includes(transaction.receiptNo) && printed.includes('لا يعفي'), printed);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('li', { hasText: issued.number }).getByRole('button', { name: 'CSV' }).click()]);
+    assert.equal(download.suggestedFilename(), `${issued.number}.csv`);
+
+    await server.restart();
+    assert.deepEqual(server.stored().periodSettlements, [issued]);
+    assert.deepEqual(figures(await lastQuarter()), before);
+    await page.goto(`${server.baseUrl}/#/files/${f.id}/money`);
+    await shows(page, 'مستحق على الزبون');
+  });
+
+  test('Y-21 مصروف من الثلاثي الماضي: التصحيح ثم الإلغاء من الشاشة سطران بتاريخ اليوم مع أصلهما', async () => {
+    await call('POST', '/api/treasury/expenses', { date: past, category: 'rent', amount: 41_000, note: 'كراء الشاشة', paymentMethod: 'cash' });
+    const before = figures(await lastQuarter());
+    const page = await open('/treasury');
+    await openLastQuarter(page);
+    const row = (amount: string) => // the amount cell, not the reason of a correction, which also names both amounts
+      page.locator('tbody tr', { hasText: 'كراء الشاشة' }).filter({ has: page.locator('td.text-end', { hasText: new RegExp(`^[^\\d-]*${amount}`) }) });
+    await row('41,000').getByTitle('تعديل').click();
+    await shows(page, 'يُسجل تصحيحًا بتاريخ اليوم');
+    await page.locator('input[type=number]').fill('44000');
+    await page.getByRole('button', { name: 'حفظ', exact: true }).click();
+    await shows(page, 'صُحّح بتاريخ');
+    assert.equal(await row('41,000').getByTitle('تعديل').count(), 0, 'the original stays as it was');
+    assert.deepEqual(figures(await lastQuarter()), before);
+
+    await page.getByRole('button', { name: 'هذا الشهر' }).click();
+    await row('44,000').waitFor();
+    assert.match(await row('-41,000').innerText(), /إلغاء · الأصل بتاريخ/);
+    await row('44,000').getByTitle('إلغاء').click();
+    await shows(page, 'وتبقى فترة المصروف كما هي');
+    await page.getByRole('button', { name: 'تأكيد الإلغاء' }).click();
+    await row('-44,000').waitFor();
+    assert.deepEqual(figures(await lastQuarter()), before);
+    const mine = server.stored().officeExpenses.filter((e: any) => e.note === 'كراء الشاشة');
+    assert.deepEqual(mine.map((e: any) => [e.amount, e.date, Boolean(e.voidedAt)]), [[44_000, past, true], [41_000, past, true]]);
+  });
+
+  test('Y-22 بالفرنسية وعلى الهاتف: كشف الفترة والمداخيل السالبة مقروءة', async () => {
+    const f = await newFile({ taxEnabled: true, taxRate: 19 });
+    const { transaction } = await call('POST', `/api/files/${f.id}/payments`, { amount: 23_800, date: past });
+    await call('POST', `/api/files/${f.id}/payments/${transaction.id}/correct`, { amount: 11_900, reason: 'المبلغ الصحيح' });
+    const page = await open('/treasury', session, { width: 390, height: 844 });
+    await page.evaluate(() => localStorage.setItem('dar_lang', 'fr'));
+    await page.reload();
+    await page.getByRole('button', { name: 'Détail des encaissements' }).click();
+    await shows(page, 'Correction: Honoraires étude');
+    await shows(page, '-23,800');
+    await page.getByRole('button', { name: 'Trimestre dernier' }).click();
+    await page.getByRole('button', { name: 'Voir la régularisation' }).click();
+    await shows(page, 'Période telle qu’enregistrée');
+    await shows(page, 'déclaration rectificative');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no sideways scrolling');
   });
 });

@@ -775,7 +775,8 @@ describe('Review follow-up', () => {
     );
   });
 
-  test('Rule 12: payment reversal in a later month is recorded in the original payment month in treasury', async () => {
+  // The old rule 12 took the payment out of June; decision 10 (docs/ACCOUNTING_ASSUMPTIONS.md) replaced it
+  test('Rule 12: payment reversal in a later month leaves the original month and counts on the day it is made', async () => {
     const f = await office();
     const pay = await api('POST', `/api/files/${f.id}/payments`, { amount: 50_000, date: '2026-06-15' });
     assert.equal(pay.status, 201);
@@ -786,16 +787,19 @@ describe('Review follow-up', () => {
     assert.equal(rev.status, 201);
 
     const data = db.get();
-    const juneOv = computeTreasuryOverview({
-      files: data.files.filter((x) => x.id === f.id),
-      clients: data.clients,
-      transactions: data.transactions.filter((t) => t.fileId === f.id),
-      fundEntries: [],
-      officeExpenses: [],
-      from: '2026-06-01',
-      to: '2026-06-30',
-    });
-    assert.equal(juneOv.inflows.collectedStudyGross, 0);
+    const collected = (from: string | null, to: string | null) =>
+      computeTreasuryOverview({
+        files: data.files.filter((x) => x.id === f.id),
+        clients: data.clients,
+        transactions: data.transactions.filter((t) => t.fileId === f.id),
+        fundEntries: [],
+        officeExpenses: [],
+        from,
+        to,
+      }).inflows.collectedStudyGross;
+    assert.equal(collected('2026-06-01', '2026-06-30'), 50_000);
+    assert.equal(collected(rev.body.reversal.date, rev.body.reversal.date), -50_000);
+    assert.equal(collected(null, null), 0);
   });
 
   test('Credit purchase with quantity × unitPrice works for add, partial settlement, and correction', async () => {

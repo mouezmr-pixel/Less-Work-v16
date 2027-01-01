@@ -9,7 +9,7 @@ import {
   signReceiptUrl,
   verifyReceiptSignature,
 } from '../blobstore/index.ts';
-import { toMinorUnits, validateMovementDate, getAlgeriaTodayIso } from '../../utils/money.ts';
+import { accountingDateOfChange, toMinorUnits, validateMovementDate, getAlgeriaTodayIso } from '../../utils/money.ts';
 import { Worker, FundEntry, WorkerTrade } from '../../types/index.ts';
 import {
   computeFundSummary,
@@ -642,6 +642,7 @@ export function registerFundRoutes(app: Express): void {
         type: 'reversal',
         amountMinor: entry.amountMinor,
         date: getAlgeriaTodayIso(),
+        accountingDate: accountingDateOfChange(entry),
         description: `قيد عكسي لإلغاء: ${entry.description}`,
         reversalOfId: entry.id,
         reversalReason: reversalReason.trim(),
@@ -793,6 +794,7 @@ export function registerFundRoutes(app: Express): void {
         type: 'reversal',
         amountMinor: orig.amountMinor,
         date: getAlgeriaTodayIso(),
+        accountingDate: accountingDateOfChange(orig),
         description: `قيد عكسي آلي للتصحيح: ${orig.description}`,
         reversalOfId: orig.id,
         reversalReason: cleanReason,
@@ -928,6 +930,8 @@ export function registerFundRoutes(app: Express): void {
           createdAt: new Date(nowTs + 1).toISOString(),
         };
       }
+
+      correctedEntry.accountingDate = reversalEntry.accountingDate;
 
       // Receipt photo of the corrected entry: new upload -> blob store; omitted -> carried over; empty -> removed
       if (correctedEntry) {

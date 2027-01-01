@@ -4,7 +4,7 @@ import { FundEntry, FundChapter, Worker } from '../../types/index.ts';
 import { getLocalizedWorkerTradeLabel } from '../../utils/fund.ts';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../ui/Table.tsx';
 import { Tag } from '../ui/Tag.tsx';
-import { Money, DateText, CodeText } from '../ui/Format.tsx';
+import { Money, DateText, CodeText, RecordedOn } from '../ui/Format.tsx';
 import { ActionMenu } from '../ui/ActionMenu.tsx';
 import { FundReversalModal } from './FundReversalModal.tsx';
 import { FundEntryCorrectionModal, FundEntryCorrectionPayload } from './FundEntryCorrectionModal.tsx';
@@ -306,7 +306,7 @@ export const FundEntriesTable: React.FC<FundEntriesTableProps> = ({
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--mute)] pt-1">
                       <span>
-                        <DateText value={e.date} /> · {e.createdBy}
+                        <DateText value={e.date} /> · {e.createdBy}<RecordedOn entry={e} />
                       </span>
                       <div className="flex items-center gap-3">
                         {!isReversal && !isReversed && (e.type === 'deposit' || e.type === 'owner_refund') && onPrintReceipt && (
@@ -401,6 +401,7 @@ export const FundEntriesTable: React.FC<FundEntriesTableProps> = ({
                       >
                         <TableCell className="whitespace-nowrap text-xs">
                           <DateText value={e.date} />
+                          <RecordedOn entry={e} />
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-col gap-1 items-start">

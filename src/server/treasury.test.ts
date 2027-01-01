@@ -9,7 +9,7 @@ import { db, hashToken } from './db.ts';
 import { hashPassword } from './auth.ts';
 import { computeTreasuryOverview } from '../utils/treasury.ts';
 import { FileItem, FundEntry, OfficeOperatingExpense } from '../types/index.ts';
-import { TransactionRecord } from '../utils/money.ts';
+import { getAlgeriaTodayIso, TransactionRecord } from '../utils/money.ts';
 
 let server: http.Server;
 let baseUrl = '';
@@ -365,11 +365,14 @@ describe('Office Treasury & Financial Overview', () => {
   });
 
   test('3. Expense CRUD + voiding + audit logs work end-to-end', async () => {
+    // Today's expense and today's report: the change and the cancellation count on the day they are made (decision 10)
+    const today = getAlgeriaTodayIso();
+    const overviewOfToday = `/api/treasury/overview?from=${today}&to=${today}`;
     const createRes = await apiReq('/api/treasury/expenses', {
       method: 'POST',
       token: finToken,
       body: {
-        date: '2026-12-12',
+        date: today,
         category: 'utilities',
         amount: 15_000,
         paymentMethod: 'ccp_baridimob',
@@ -392,8 +395,8 @@ describe('Office Treasury & Financial Overview', () => {
     const patched = await patchRes.json();
     assert.equal(patched.expense.amount, 18_000);
 
-    // Overview reflects 18,000
-    const ovRes1 = await apiReq('/api/treasury/overview?from=2026-12-01&to=2026-12-31', { token: mgrToken });
+    // The report of the day shows 18,000
+    const ovRes1 = await apiReq(overviewOfToday, { token: mgrToken });
     const ov1 = await ovRes1.json();
     assert.equal(ov1.outflows.generalOperatingExpenses, 18_000);
     assert.equal(ov1.outflows.byCategory.utilities, 18_000);
@@ -409,12 +412,13 @@ describe('Office Treasury & Financial Overview', () => {
     assert.ok(voided.expense.voidedAt);
 
     // Overview drops back to 0
-    const ovRes2 = await apiReq('/api/treasury/overview?from=2026-12-01&to=2026-12-31', { token: mgrToken });
+    const ovRes2 = await apiReq(overviewOfToday, { token: mgrToken });
     const ov2 = await ovRes2.json();
     assert.equal(ov2.outflows.generalOperatingExpenses, 0);
 
     // Audit logs recorded create, update, void
-    const treasuryAudits = db.get().auditLogs.filter((a) => a.entityType === 'treasury' && a.entityId === expense.id);
+    const ids = [expense.id, patched.expense.id];
+    const treasuryAudits = db.get().auditLogs.filter((a) => a.entityType === 'treasury' && ids.includes(a.entityId));
     assert.equal(treasuryAudits.length, 3);
   });
 });

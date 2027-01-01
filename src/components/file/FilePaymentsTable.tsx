@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { Plus, Receipt, Printer, PencilSimple, Eye, EyeSlash } from '@phosphor-icons/react';
 import { FileItem, User } from '../../types/index.ts';
 import { TransactionRecord, BalanceSummary, getAlgeriaTodayIso } from '../../utils/money.ts';
-import { Money, DateText, CodeText } from '../ui/Format.tsx';
+import { Money, DateText, CodeText, RecordedOn } from '../ui/Format.tsx';
 import { MoneyInputHint } from '../ui/MoneyInputHint.tsx';
 import { api, newIdempotencyKey } from '../../services/api.ts';
 import { navigate } from '../../router.tsx';
@@ -295,7 +295,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
               </div>
               <div className="text-xs text-[var(--mute)] flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  <DateText value={tx.date} />
+                  <DateText value={tx.date} /><RecordedOn entry={tx} />
                 </span>
                 <span>
                   {tx.receiptNo || tx.referenceNo ? (
@@ -396,6 +396,7 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
                 >
                   <TableCell>
                     <DateText value={tx.date} />
+                    <RecordedOn entry={tx} />
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -652,8 +653,8 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
         title={t.fileDetail.correctPaymentModalTitle}
         description={
           isFr
-            ? 'Annule automatiquement l’encaissement erroné et enregistre la version corrigée en une seule opération.'
-            : 'يُبطل الدفعة الخاطئة بقيد عكسي ويسجل الدفعة المصححة في خطوة واحدة مع حفظ الأثر الرقابي.'
+            ? 'Annule l’encaissement erroné et enregistre la version corrigée à la date du jour. La période d’origine garde ses chiffres.'
+            : 'يُبطل الدفعة الخاطئة بقيد عكسي ويسجل الدفعة المصححة بتاريخ اليوم. تبقى أرقام الفترة الأصلية كما هي.'
         }
         size="md"
         footer={
@@ -743,8 +744,8 @@ export const FilePaymentsTable: React.FC<FilePaymentsTableProps> = ({
         title={t.fileDetail.reversalModalTitle}
         message={
           isFr
-            ? 'Les versements ne sont jamais supprimés ; une écriture d’extourne identique sera créée afin d’annuler l’effet financier tout en conservant la piste d’audit.'
-            : 'لا تُحذف الدفعات من السجل؛ سيتم إنشاء قيد عكسي مطابق لإلغاء الأثر المالي مع حفظ السجلين لأغراض الرقابة المالية.'
+            ? 'Les versements ne sont jamais supprimés : une écriture d’extourne datée d’aujourd’hui annule l’effet, et la période du versement garde ses chiffres.'
+            : 'لا تُحذف الدفعات من السجل: يُسجَّل قيد عكسي بتاريخ اليوم يلغي أثرها، وتبقى أرقام فترة الدفعة كما هي.'
         }
         variant="danger"
         confirmText={t.fileDetail.confirmReversalBtn}

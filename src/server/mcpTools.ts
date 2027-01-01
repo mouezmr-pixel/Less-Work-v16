@@ -60,6 +60,7 @@ export const tools: Tool[] = [
   tool('read', 'profitability', 'GET /projects-management/profitability', 'Profitability per project.'),
   tool('read', 'marketing_overview', 'GET /marketing/overview', 'Client acquisition channels.'),
   tool('read', 'treasury_overview', 'GET /treasury/overview', 'Office cash in/out, receivables and VAT for a period.', 'from:s to:s'),
+  tool('read', 'period_settlement', 'GET /treasury/settlements', 'What later cancellations and corrections change for a finished period (they count on the day they were made, the period keeps its figures), and the settlements issued.', 'from!:s to!:s'),
   tool('read', 'list_clients', 'GET /clients', 'List clients.'),
   tool('read', 'get_client', 'GET /clients/:clientId', 'One client with properties and files.'),
   tool('read', 'check_duplicate_client', 'POST /clients/check-duplicate', 'Check whether a client already exists. Use before add_client.', 'name:s phone:s'),
@@ -97,7 +98,7 @@ export const tools: Tool[] = [
   // ---------- payments: everything that moves money or changes what is owed ----------
   tool('payments', 'record_payment', 'POST /transactions', 'Record a client payment (DZD).', 'fileId!:s amount!:n date:s referenceNo:s notes:s nextPaymentDueDate:s nextPaymentDueNote:s'),
   tool('payments', 'correct_payment', 'POST /files/:fileId/payments/:paymentId/correct', 'Correct a payment.', 'amount!:n reason!:s date:s referenceNo:s notes:s'),
-  tool('payments', 'reverse_payment', 'POST /transactions/reverse', 'Cancel a payment with a reversal entry.', 'originalTransactionId!:s reversalReason!:s'),
+  tool('payments', 'reverse_payment', 'POST /transactions/reverse', 'Cancel a payment with a reversal entry dated today; the period of the payment keeps its figures.', 'originalTransactionId!:s reversalReason!:s'),
   tool('payments', 'refund_client', 'POST /files/:fileId/refunds', 'Give back all or part of the money the office owes a client (balance.overpaidAmount). Does not cancel the contract; lower the fee with an addendum first if nothing is owed yet.', 'amount!:n date:s notes:s'),
   tool('payments', 'set_payment_due', 'PATCH /files/:fileId/payment-schedule', 'Set the due date of the remaining balance.', 'paymentDueDate:s paymentDueNote:s'),
   tool('payments', 'log_payment_reminder', 'POST /files/:fileId/payment-reminder-log', 'Log that the client was reminded to pay.'),
@@ -119,7 +120,7 @@ export const tools: Tool[] = [
   tool('payments', 'fund_reverse_entry', 'POST /fund/:entryId/reverse', 'Cancel a fund entry with a reversal.', 'reversalReason!:s confirmDeficit:b'),
   tool('payments', 'fund_correct_entry', 'POST /files/:fileId/fund/entries/:entryId/correct', 'Correct a fund entry.', `amount!:n date!:s description!:s reason:s ${EXPENSE_LINE} remittedBy:s paymentMethod:s feePercent:n confirmDeficit:b`),
   tool('payments', 'add_office_expense', 'POST /treasury/expenses', 'Record a general office expense.', `amount!:n date!:s note!:s category:${EXPENSE_CAT} paymentMethod!:${PAY_METHOD} beneficiary:s`),
-  tool('payments', 'update_office_expense', 'PATCH /treasury/expenses/:expenseId', 'Change a general office expense (send all fields).', `amount!:n date!:s note!:s category!:${EXPENSE_CAT} paymentMethod:${PAY_METHOD} beneficiary:s`),
+  tool('payments', 'update_office_expense', 'PATCH /treasury/expenses/:expenseId', 'Change a general office expense (send all fields). A new amount, date or category is recorded as a correction dated today; the answer holds the new entry.', `amount!:n date!:s note!:s category!:${EXPENSE_CAT} paymentMethod:${PAY_METHOD} beneficiary:s`),
 
   // ---------- delete ----------
   tool('delete', 'delete_task', 'DELETE /tasks/:taskId', 'Delete a task.'),

@@ -32,6 +32,8 @@ import {
   OfficeOperatingExpense,
   OfficeOperatingExpenseCategory,
   OfficePaymentMethod,
+  PeriodSettlement,
+  PeriodSettlementDraft,
   TreasuryOverview,
   OfficeDirectCostCategory,
 } from '../types/index.ts';
@@ -1119,6 +1121,15 @@ export const api = {
     if (params?.to) qs.set('to', params.to);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiRequest<TreasuryOverview>(`/api/treasury/overview${suffix}`);
+  },
+
+  /** Later corrections of a finished period (computed now), and the settlements already issued. */
+  async getPeriodSettlements(period: { from: string; to: string }): Promise<{ current: PeriodSettlementDraft; issued: PeriodSettlement[] }> {
+    return apiRequest(`/api/treasury/settlements?${new URLSearchParams(period)}`);
+  },
+
+  async issuePeriodSettlement(payload: { from: string; to: string; note?: string }): Promise<{ settlement: PeriodSettlement }> {
+    return apiRequest('/api/treasury/settlements', { method: 'POST', body: JSON.stringify(payload) });
   },
 
   async createTreasuryExpense(payload: {

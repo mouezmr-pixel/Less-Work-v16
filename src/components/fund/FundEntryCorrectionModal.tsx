@@ -150,8 +150,8 @@ export const FundEntryCorrectionModal: React.FC<FundEntryCorrectionModalProps> =
       title={t.fund.correctModalTitle}
       description={
         isFr
-          ? 'Annule automatiquement l’écriture erronée et enregistre l’écriture corrigée en une seule opération traçable.'
-          : 'يُبطل القيد الخاطئ تلقائياً ويسجل القيد المصحح في خطوة واحدة مع حفظ السجل الرقابي.'
+          ? 'Annule l’écriture erronée et enregistre la version corrigée à la date du jour. La période d’origine garde ses chiffres.'
+          : 'يُبطل القيد الخاطئ ويسجل القيد المصحح بتاريخ اليوم. تبقى أرقام الفترة الأصلية كما هي.'
       }
       size="md"
       footer={
